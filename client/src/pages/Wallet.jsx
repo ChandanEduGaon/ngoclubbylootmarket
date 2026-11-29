@@ -1,0 +1,1420 @@
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'react-hot-toast';
+import {
+  FiPlus,
+  FiCreditCard,
+  FiDollarSign,
+  FiArrowDownCircle,
+  FiArrowUpCircle,
+  FiTrash2,
+  FiStar,
+  FiCheck,
+  FiClock,
+  FiX,
+  FiSend,
+  FiTrendingUp,
+  FiDownload,
+  FiSearch,
+  FiUser,
+  FiCalendar,
+  FiArrowUp,
+  FiArrowDown,
+  FiArrowUpRight
+} from 'react-icons/fi';
+import { SiBitcoin, SiEthereum, SiPaytm, SiGooglepay, SiPhonepe } from 'react-icons/si';
+import { GiTwoCoins } from 'react-icons/gi';
+import { BsBank2 } from 'react-icons/bs';
+import {
+  AreaChart, Area, PieChart, Pie, Cell, BarChart, Bar,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
+} from 'recharts';
+import useStore from '../store/useStore';
+import { useCurrency } from '../contexts/CurrencyContext';
+import { rewriteAmounts } from '../utils/formatAmount';
+import {
+  getWalletBalance,
+  getPaymentMethods,
+  addUpiMethod,
+  addCryptoMethod,
+  addBankMethod,
+  setPrimaryPaymentMethod,
+  deletePaymentMethod,
+  getZynkPackages,
+  buyZynkPackage,
+  completePurchase,
+  getWithdrawals,
+  getTransactions,
+  searchUsers,
+  transferZynk,
+  getTransferHistory,
+  getUserOrders
+} from '../services/api';
+import usePageTitle from '../hooks/usePageTitle';
+import { getCurrentTier } from '../config/tiers';
+
+const CRYPTO_TYPES = [
+  { value: 'BTC', label: 'Bitcoin (BTC)', icon: SiBitcoin },
+  { value: 'ETH', label: 'Ethereum (ETH)', icon: SiEthereum },
+  { value: 'USDT', label: 'Tether (USDT)', icon: FiDollarSign },
+  { value: 'BNB', label: 'BNB', icon: FiDollarSign },
+  { value: 'SOL', label: 'Solana (SOL)', icon: FiDollarSign },
+  { value: 'OTHER', label: 'Other', icon: FiDollarSign },
+];
+
+const CHART_COLORS = ['#00D4AA', '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7'];
+
+function Wallet() {
+  usePageTitle('Wallet');
+
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { updateBalance } = useStore();
+  const { selectedCurrency, formatCurrency } = useCurrency();
+
+  // Allow other pages to deep-link into a specific tab via `?tab=<id>`.
+  // Recognized ids match the tabs list below (buy, deposits, withdrawals,
+  // methods, transfer, analytics, rewards). The query is stripped after we
+  // pick it up so the URL stays clean.
+  const TAB_IDS = ['buy', 'deposits', 'withdrawals', 'methods', 'transfer', 'analytics'];
+  const initialTab = TAB_IDS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'buy';
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const tabRefs = useRef({});
+  // Center the active tab within the scrollable tab bar whenever it changes
+  useEffect(() => {
+    const el = tabRefs.current[activeTab];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [activeTab]);
+  useEffect(() => {
+    if (searchParams.get('tab')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tab');
+      setSearchParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [loading, setLoading] = useState(true);
+  const [balance, setBalance] = useState({ balance: 0, totalSpent: 0, totalEarned: 0 });
+  const [packages, setPackages] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
+  const [withdrawals, setWithdrawals] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [orders, setOrders] = useState([]);
+
+  // Modal states
+  const [showAddPayment, setShowAddPayment] = useState(false);
+  const [paymentType, setPaymentType] = useState('bank');
+  const [showTransferConfirm, setShowTransferConfirm] = useState(false);
+  // Form states
+  const [upiForm, setUpiForm] = useState({ upi_id: '', label: '' });
+  const [cryptoForm, setCryptoForm] = useState({ wallet_address: '', wallet_type: 'BTC', label: '' });
+  const [bankForm, setBankForm] = useState({
+    bank_name: '', account_number: '', ifsc_code: '', account_holder: '', label: ''
+  });
+
+  // Transfer states
+  const [transferForm, setTransferForm] = useState({ recipient: '', amount: '', note: '' });
+  const [userSearchResults, setUserSearchResults] = useState([]);
+  const [selectedRecipient, setSelectedRecipient] = useState(null);
+  const [searchingUsers, setSearchingUsers] = useState(false);
+  const [transfers, setTransfers] = useState([]);
+  const [transferFilter, setTransferFilter] = useState('all');
+
+  // Analytics states
+  const [analyticsRange, setAnalyticsRange] = useState('30');
+
+  const [processingPackage, setProcessingPackage] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    setLoading(true);
+    // Each endpoint is fetched independently — a single failure (e.g. a
+    // backend route that errors out) must not blank out the rest of the
+    // wallet, since they're rendered in different tabs. Without this guard,
+    // a bad /wallet/orders or /wallet/withdrawals call would also wipe out
+    // the History tab's transactions list and the filter would have nothing
+    // to filter against.
+    const results = await Promise.allSettled([
+      getWalletBalance(),
+      getZynkPackages(),
+      getPaymentMethods(),
+      getWithdrawals(),
+      getTransactions(),
+      getUserOrders(),
+    ]);
+
+    const [balanceRes, packagesRes, methodsRes, withdrawalsRes, transactionsRes, ordersRes] = results;
+
+    if (balanceRes.status === 'fulfilled')      setBalance(balanceRes.value.data.data);
+    if (packagesRes.status === 'fulfilled')     setPackages(packagesRes.value.data.data);
+    if (methodsRes.status === 'fulfilled')      setPaymentMethods(methodsRes.value.data.data);
+    if (withdrawalsRes.status === 'fulfilled')  setWithdrawals(withdrawalsRes.value.data.data.withdrawals || []);
+    if (transactionsRes.status === 'fulfilled') setTransactions(transactionsRes.value.data.data.transactions || []);
+    if (ordersRes.status === 'fulfilled')       setOrders(ordersRes.value.data.data.orders || []);
+
+    const failed = results
+      .map((r, i) => ({ r, name: ['balance','packages','methods','withdrawals','transactions','orders'][i] }))
+      .filter(({ r }) => r.status === 'rejected');
+    if (failed.length) {
+      console.error('[Wallet] partial fetch failure:', failed.map(({ r, name }) => `${name}: ${r.reason?.message || r.reason}`));
+      toast.error(`Some wallet data couldn't load (${failed.map(f => f.name).join(', ')})`);
+    }
+
+    try {
+      const transfersRes = await getTransferHistory();
+      setTransfers(transfersRes.data.data.transfers || []);
+    } catch {
+      setTransfers([]);
+    }
+
+    setLoading(false);
+  };
+
+
+  // Compute analytics from transactions
+  const analytics = useMemo(() => {
+    const days = parseInt(analyticsRange);
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - days);
+
+    const filtered = transactions.filter(t => new Date(t.created_at) >= cutoff);
+
+    // Daily spending trends
+    const dailyData = {};
+    filtered.forEach(t => {
+      const date = new Date(t.created_at).toLocaleDateString();
+      if (!dailyData[date]) {
+        dailyData[date] = { date, spent: 0, earned: 0 };
+      }
+      const amount = parseFloat(t.amount);
+      if (['deposit', 'prize', 'sale', 'refund', 'transfer_in'].includes(t.type)) {
+        dailyData[date].earned += amount;
+      } else {
+        dailyData[date].spent += amount;
+      }
+    });
+
+    const spendingTrends = Object.values(dailyData).sort((a, b) =>
+      new Date(a.date) - new Date(b.date)
+    );
+
+    // Earnings breakdown
+    const earningsBySource = {};
+    filtered.forEach(t => {
+      if (['deposit', 'prize', 'sale', 'refund', 'transfer_in'].includes(t.type)) {
+        earningsBySource[t.type] = (earningsBySource[t.type] || 0) + parseFloat(t.amount);
+      }
+    });
+    const earningsBreakdown = Object.entries(earningsBySource).map(([name, value]) => ({
+      name: name.charAt(0).toUpperCase() + name.slice(1).replace('_', ' '),
+      value
+    }));
+
+    // Transaction volume by type
+    const volumeByType = {};
+    filtered.forEach(t => {
+      volumeByType[t.type] = (volumeByType[t.type] || 0) + 1;
+    });
+    const transactionVolume = Object.entries(volumeByType).map(([name, count]) => ({
+      name: name.charAt(0).toUpperCase() + name.slice(1).replace('_', ' '),
+      count
+    }));
+
+    // Quick stats
+    const totalSpent = filtered.filter(t => !['deposit', 'prize', 'sale', 'refund', 'transfer_in'].includes(t.type))
+      .reduce((sum, t) => sum + parseFloat(t.amount), 0);
+    const totalEarned = filtered.filter(t => ['deposit', 'prize', 'sale', 'refund', 'transfer_in'].includes(t.type))
+      .reduce((sum, t) => sum + parseFloat(t.amount), 0);
+    const prizeCount = filtered.filter(t => t.type === 'prize').length;
+    const avgTransaction = filtered.length > 0
+      ? filtered.reduce((sum, t) => sum + parseFloat(t.amount), 0) / filtered.length
+      : 0;
+
+    return {
+      spendingTrends,
+      earningsBreakdown,
+      transactionVolume,
+      stats: {
+        netProfitLoss: totalEarned - totalSpent,
+        winCount: prizeCount,
+        avgTransaction,
+        totalTransactions: filtered.length
+      }
+    };
+  }, [transactions, analyticsRange]);
+
+  // Compute current tier (badge shown in the wallet header; full VIP ladder
+  // and achievements live on the dedicated /vip page).
+  const currentTier = useMemo(() => getCurrentTier(balance.totalSpent || 0), [balance.totalSpent]);
+
+  // Filtered transfers
+  const filteredTransfers = useMemo(() => {
+    if (transferFilter === 'all') return transfers;
+    return transfers.filter(t => t.direction === transferFilter);
+  }, [transfers, transferFilter]);
+
+  const handleBuyPackage = (pkg) => {
+    // Navigate to checkout page with package ID
+    navigate(`/checkout?package=${pkg.id}`);
+  };
+
+  const handleAddUpi = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await addUpiMethod(upiForm.upi_id, upiForm.label);
+      toast.success('UPI added successfully');
+      setUpiForm({ upi_id: '', label: '' });
+      setShowAddPayment(false);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to add UPI');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAddCrypto = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await addCryptoMethod(cryptoForm.wallet_address, cryptoForm.wallet_type, cryptoForm.label);
+      toast.success('Crypto wallet added successfully');
+      setCryptoForm({ wallet_address: '', wallet_type: 'BTC', label: '' });
+      setShowAddPayment(false);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to add crypto wallet');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAddBank = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await addBankMethod(bankForm);
+      toast.success('Bank account added successfully');
+      setBankForm({ bank_name: '', account_number: '', ifsc_code: '', account_holder: '', label: '' });
+      setShowAddPayment(false);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to add bank account');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSetPrimary = async (id) => {
+    try {
+      await setPrimaryPaymentMethod(id);
+      toast.success('Primary method updated');
+      fetchData();
+    } catch (error) {
+      toast.error('Failed to update primary method');
+    }
+  };
+
+  const handleDeleteMethod = async (id) => {
+    if (!confirm('Are you sure you want to delete this payment method?')) return;
+    try {
+      await deletePaymentMethod(id);
+      toast.success('Payment method deleted');
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to delete');
+    }
+  };
+
+  // User search for transfers
+  const handleUserSearch = async (query) => {
+    setTransferForm({ ...transferForm, recipient: query });
+    setSelectedRecipient(null);
+
+    if (query.length < 2) {
+      setUserSearchResults([]);
+      return;
+    }
+
+    setSearchingUsers(true);
+    try {
+      const res = await searchUsers(query);
+      setUserSearchResults(res.data.data.users || []);
+    } catch {
+      // Mock some users if API doesn't exist
+      setUserSearchResults([
+        { id: 1, username: 'demo_user', email: 'demo@example.com' },
+        { id: 2, username: 'test_user', email: 'test@example.com' },
+      ].filter(u => u.username.includes(query) || u.email.includes(query)));
+    } finally {
+      setSearchingUsers(false);
+    }
+  };
+
+  const handleSelectRecipient = (user) => {
+    setSelectedRecipient(user);
+    setTransferForm({ ...transferForm, recipient: user.username });
+    setUserSearchResults([]);
+  };
+
+  const handleTransferSubmit = (e) => {
+    e.preventDefault();
+    if (!selectedRecipient) {
+      toast.error('Please select a valid recipient');
+      return;
+    }
+    if (parseFloat(transferForm.amount) > balance.balance) {
+      toast.error('Insufficient balance');
+      return;
+    }
+    setShowTransferConfirm(true);
+  };
+
+  const handleConfirmTransfer = async () => {
+    setSubmitting(true);
+    try {
+      await transferZynk(selectedRecipient.id, parseFloat(transferForm.amount), transferForm.note);
+      toast.success(`Successfully transferred ${formatCurrency(parseFloat(transferForm.amount))} to ${selectedRecipient.username}!`);
+      setTransferForm({ recipient: '', amount: '', note: '' });
+      setSelectedRecipient(null);
+      setShowTransferConfirm(false);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Transfer failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const getStatusBadge = (status) => {
+    const styles = {
+      pending: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
+      awaiting_approval: 'bg-orange-500/20 text-orange-400 border-orange-500/30',
+      approved: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
+      completed: 'bg-green-500/20 text-green-400 border-green-500/30',
+      rejected: 'bg-red-500/20 text-red-400 border-red-500/30',
+      failed: 'bg-red-500/20 text-red-400 border-red-500/30',
+      refunded: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
+    };
+    const icons = {
+      pending: FiClock,
+      awaiting_approval: FiClock,
+      approved: FiCheck,
+      completed: FiCheck,
+      rejected: FiX,
+      failed: FiX,
+      refunded: FiArrowDownCircle,
+    };
+    const labels = {
+      pending: 'Pending',
+      awaiting_approval: 'Awaiting Approval',
+      approved: 'Approved',
+      completed: 'Completed',
+      rejected: 'Rejected',
+      failed: 'Failed',
+      refunded: 'Refunded',
+    };
+    const Icon = icons[status] || FiClock;
+    return (
+      <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs border ${styles[status] || styles.pending}`}>
+        <Icon className="w-3 h-3" />
+        {labels[status] || status.charAt(0).toUpperCase() + status.slice(1).replace('_', ' ')}
+      </span>
+    );
+  };
+
+  const getPaymentIcon = (type) => {
+    switch (type) {
+      case 'upi': return <FiCreditCard className="w-5 h-5" />;
+      case 'crypto': return <SiBitcoin className="w-5 h-5" />;
+      case 'bank': return <BsBank2 className="w-5 h-5" />;
+      default: return <FiCreditCard className="w-5 h-5" />;
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="w-12 h-12 border-3 border-accent border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto space-y-3">
+      {/* Balance Card */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-accent/20 via-dark-700 to-dark-800 border border-accent/20 p-6"
+      >
+        <div className="absolute top-0 right-0 w-64 h-64 bg-accent/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
+        <div className="relative">
+          <div className="flex items-center gap-3 mb-1">
+            <p className="text-gray-400 text-sm">Your Balance</p>
+            <span className="px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: currentTier.color + '30', color: currentTier.color }}>
+              {currentTier.icon} {currentTier.name}
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2 mb-4">
+            <span className="text-4xl font-bold text-white">{formatCurrency(balance.balance)}</span>
+            <span className="text-accent font-semibold">{selectedCurrency.code}</span>
+          </div>
+          <div className="flex gap-6 text-sm">
+            <div>
+              <p className="text-gray-500">Total Spent</p>
+              <p className="text-white font-medium">{formatCurrency(balance.totalSpent)}</p>
+            </div>
+            <div>
+              <p className="text-gray-500">Total Earned</p>
+              <p className="text-green-400 font-medium">{formatCurrency(balance.totalEarned)}</p>
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 bottom-4 right-4 grid grid-cols-2 gap-2">
+          <button
+            onClick={() => setActiveTab('buy')}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 shrink-0 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-sm font-bold transition-colors border border-emerald-500/30"
+          >
+            <FiDownload className="w-4 h-4" />
+            Deposit
+          </button>
+          <button
+            onClick={() => navigate('/wallet/withdraw')}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 shrink-0 rounded-lg bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-300 text-sm font-bold transition-colors border border-yellow-500/30"
+          >
+            <FiArrowUpRight className="w-4 h-4" />
+            Withdraw
+          </button>
+        </div>
+      </motion.div>
+
+      {/* Tabs */}
+      <div className="flex gap-2 p-1 bg-dark-700 rounded-lg overflow-x-auto snap-x scroll-smooth">
+        {[
+          { id: 'buy', label: 'Deposit', icon: FiPlus },
+          { id: 'deposits', label: 'Deposits', icon: FiDownload },
+          { id: 'withdrawals', label: 'Withdrawals', icon: FiArrowUpCircle },
+          { id: 'methods', label: 'Methods', icon: FiCreditCard },
+          { id: 'transfer', label: 'Transfer', icon: FiSend },
+          { id: 'analytics', label: 'Analytics', icon: FiTrendingUp },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            ref={(el) => (tabRefs.current[tab.id] = el)}
+            onClick={() => setActiveTab(tab.id)}
+            className={`flex items-center gap-2 snap-center px-4 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${
+              activeTab === tab.id
+                ? 'bg-accent text-dark-900'
+                : 'text-gray-400 hover:text-white hover:bg-dark-600'
+            }`}
+          >
+            <tab.icon className="w-4 h-4" />
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab Content */}
+      <AnimatePresence mode="wait">
+        {/* Buy Tab */}
+        {activeTab === 'buy' && (
+          <motion.div
+            key="buy"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="space-y-4"
+          >
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {packages.map((pkg, idx) => {
+              const hasBonus = pkg.bonus_percent > 0;
+              const bonusAmount = hasBonus
+                ? Math.floor(pkg.zynk_amount * pkg.bonus_percent / 100)
+                : 0;
+              const total = pkg.zynk_amount + bonusAmount;
+              return (
+                <motion.div
+                  key={pkg.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: idx * 0.04 }}
+                  whileHover={{ y: -3 }}
+                  className={`relative overflow-hidden rounded-2xl border transition-all shadow-lg ${
+                    hasBonus
+                      ? 'bg-gradient-to-br from-accent/15 via-dark-800 to-dark-900 border-accent/40 hover:border-accent/70 hover:shadow-accent/20'
+                      : 'bg-gradient-to-br from-dark-700 to-dark-800 border-dark-600 hover:border-accent/30'
+                  }`}
+                >
+                  {/* Ambient glow */}
+                  <div className={`absolute -top-12 -right-12 w-32 h-32 rounded-full blur-3xl pointer-events-none ${
+                    hasBonus ? 'bg-accent/25' : 'bg-accent/10'
+                  }`} />
+
+                  {hasBonus && (
+                    <div className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-gradient-to-r from-gold-light to-amber-400 text-dark-900 shadow shadow-amber-500/40">
+                      +{pkg.bonus_percent}%
+                    </div>
+                  )}
+
+                  <div className="relative p-4">
+                    {/* Header */}
+                    <div className="flex items-center gap-2 mb-3">
+                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                        hasBonus ? 'bg-accent/25' : 'bg-dark-600'
+                      }`}>
+                        <GiTwoCoins className={`w-5 h-5 ${hasBonus ? 'text-gold-light' : 'text-accent'}`} />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-white leading-tight">{pkg.name}</h3>
+                        <p className="text-[10px] text-gray-500 uppercase tracking-wider">Package</p>
+                      </div>
+                    </div>
+
+                    {/* Amount */}
+                    <div className="mb-2">
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl sm:text-3xl font-extrabold bg-gradient-to-r from-accent to-emerald-400 bg-clip-text text-transparent">
+                          {formatCurrency(pkg.zynk_amount)}
+                        </span>
+                      </div>
+                      {hasBonus ? (
+                        <p className="text-[11px] text-gold-light font-semibold mt-0.5">
+                          +{formatCurrency(bonusAmount)} bonus → {formatCurrency(total)}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-gray-500 mt-0.5">Standard package</p>
+                      )}
+                    </div>
+
+                    {/* UPI / payment icons strip */}
+                    <div className="flex items-center gap-2 py-2 px-2 my-2 rounded-lg bg-dark-900/40 border border-white/5">
+                      <span className="text-[9px] text-gray-500 uppercase tracking-wider mr-auto">Accepts</span>
+                      <SiGooglepay className="w-5 h-5 text-white/80" title="Google Pay" />
+                      <SiPhonepe className="w-4 h-4 text-purple-400" title="PhonePe" />
+                      <SiPaytm className="w-5 h-5 text-blue-400" title="Paytm" />
+                      <BsBank2 className="w-3.5 h-3.5 text-gray-400" title="Bank Transfer" />
+                    </div>
+
+                    {/* CTA */}
+                    <button
+                      onClick={() => handleBuyPackage(pkg)}
+                      disabled={processingPackage === pkg.id}
+                      className={`w-full mt-1 py-2 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+                        hasBonus
+                          ? 'bg-gradient-to-r from-accent to-emerald-400 text-dark-900 hover:shadow-lg hover:shadow-accent/30'
+                          : 'bg-accent text-dark-900 hover:bg-accent/90'
+                      }`}
+                    >
+                      {processingPackage === pkg.id ? 'Processing…' : 'Deposit Now'}
+                    </button>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+
+          {/* Deposit Rules */}
+          <div className="p-4 bg-accent/5 border border-accent/20 rounded-xl">
+            <p className="text-sm font-semibold text-accent mb-2 flex items-center gap-1.5">
+              <FiCheck className="w-4 h-4" />
+              Deposit Rules
+            </p>
+            <ul className="space-y-1.5 text-xs text-gray-300 leading-relaxed">
+              <li className="flex gap-2">
+                <span className="text-accent shrink-0">•</span>
+                <span>Minimum deposit amount is {formatCurrency(packages.length ? Math.min(...packages.map(p => parseFloat(p.zynk_amount) || 0)) : 100)} per transaction.</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-accent shrink-0">•</span>
+                <span>Deposits are usually credited <b>within a few minutes</b> after payment confirmation.</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-accent shrink-0">•</span>
+                <span>Bonus credits (if any) are added <b>automatically</b> based on the selected package.</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-accent shrink-0">•</span>
+                <span>Always pay from your <b>own UPI / bank account</b> — third-party payments will be reversed.</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-accent shrink-0">•</span>
+                <span>Deposits are <b>non-refundable</b> once credited to your wallet.</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-accent shrink-0">•</span>
+                <span>Maximum <b>100 deposits per day</b> are allowed per account.</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-accent shrink-0">•</span>
+                <span>If a deposit fails or is delayed, contact support with your transaction reference ID.</span>
+              </li>
+            </ul>
+          </div>
+          </motion.div>
+        )}
+
+        {/* Deposits Tab */}
+        {activeTab === 'deposits' && (
+          <motion.div
+            key="deposits"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="space-y-4"
+          >
+            <div className="bg-dark-700 rounded-xl border border-dark-600 p-4">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold text-white">Deposit History</h3>
+                <span className="text-sm text-gray-400">{orders.length} orders</span>
+              </div>
+              {orders.length === 0 ? (
+                <div className="text-center py-8">
+                  <FiDownload className="w-12 h-12 text-gray-600 mx-auto mb-3" />
+                  <p className="text-gray-400">No deposits yet</p>
+                  <p className="text-gray-500 text-sm mt-1">Make a deposit to see your history here</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {orders.map((order) => {
+                    // INR-only display. Old rows may still have payment_amount
+                    // in a foreign currency, but we treat the package price
+                    // as the canonical INR figure.
+                    const payAmount = parseFloat(order.price) || 0;
+                    const formattedAmount = formatCurrency(payAmount);
+                    return (
+                    <div key={order.id} className="flex items-center justify-between p-4 bg-dark-800 rounded-lg hover:bg-dark-600/50 transition-colors">
+                      <div className="flex items-center gap-4">
+                        <div className="w-10 h-10 rounded-xl bg-accent/20 flex items-center justify-center">
+                          <FiArrowDownCircle className="w-5 h-5 text-accent" />
+                        </div>
+                        <div>
+                          <p className="font-semibold text-white">
+                            {formatCurrency(order.zynk_amount + (order.bonus_amount || 0))}
+                          </p>
+                          <p className="text-sm text-gray-500">
+                            {order.payment_method?.replace('_', ' ').toUpperCase()} • {formattedAmount}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        {getStatusBadge(order.status)}
+                        <p className="text-xs text-gray-500 mt-1">
+                          {new Date(order.created_at).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+
+        {/* Withdrawals Tab */}
+        {activeTab === 'withdrawals' && (
+          <motion.div
+            key="withdrawals"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="space-y-4"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-semibold text-white">Your Withdrawals</h3>
+              <button
+                onClick={() => navigate('/wallet/withdraw')}
+                className="bg-yellow-500/20 text-yellow-300 border border-yellow-500/30 rounded-lg flex items-center justify-center px-4 py-2 text-sm font-bold hover:bg-yellow-500/30 transition-colors"
+              >
+                <FiArrowUpRight className="w-4 h-4 mr-1" /> New Withdrawal
+              </button>
+            </div>
+
+            {/* Timeline */}
+            <div className="bg-dark-700 rounded-xl border border-dark-600 p-4">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold text-white">Withdrawal Timeline</h3>
+                <span className="text-xs text-gray-500">{withdrawals.length} total</span>
+              </div>
+              {withdrawals.length === 0 ? (
+                <div className="text-center py-12">
+                  <div className="w-16 h-16 rounded-full bg-dark-800 flex items-center justify-center mx-auto mb-3">
+                    <FiArrowUpCircle className="w-8 h-8 text-gray-600" />
+                  </div>
+                  <p className="text-gray-400 font-medium">No withdrawals yet</p>
+                  <p className="text-gray-500 text-sm mt-1">Your withdrawal requests will appear here</p>
+                </div>
+              ) : (
+                <div className="relative">
+                  <div className="absolute left-5 top-2 bottom-2 w-px bg-gradient-to-b from-red-500/40 via-dark-500 to-transparent" />
+                  <div className="space-y-3">
+                    {withdrawals.map((w) => {
+                      const statusColors = {
+                        pending: { dot: 'bg-yellow-500', ring: 'ring-yellow-500/30', text: 'text-yellow-400', bg: 'bg-yellow-500/10', border: 'border-yellow-500/20' },
+                        approved: { dot: 'bg-blue-500', ring: 'ring-blue-500/30', text: 'text-blue-400', bg: 'bg-blue-500/10', border: 'border-blue-500/20' },
+                        completed: { dot: 'bg-green-500', ring: 'ring-green-500/30', text: 'text-green-400', bg: 'bg-green-500/10', border: 'border-green-500/20' },
+                        rejected: { dot: 'bg-red-500', ring: 'ring-red-500/30', text: 'text-red-400', bg: 'bg-red-500/10', border: 'border-red-500/20' },
+                      };
+                      const c = statusColors[w.status] || statusColors.pending;
+                      const destination = w.payment_type === 'upi' ? w.upi_id
+                        : w.payment_type === 'crypto' ? `${w.wallet_type}: ${w.wallet_address?.slice(0, 8)}...${w.wallet_address?.slice(-6)}`
+                        : w.payment_type === 'bank' ? `${w.bank_name} ****${w.account_number?.slice(-4)}`
+                        : w.payment_label;
+                      return (
+                        <div key={w.id} className="relative pl-12">
+                          <div className={`absolute left-3 top-4 w-5 h-5 rounded-full ${c.dot} ring-4 ${c.ring} z-10`}>
+                            <div className={`w-full h-full rounded-full ${c.dot} ${w.status === 'pending' ? 'animate-pulse' : ''}`} />
+                          </div>
+                          <div className={`rounded-xl border ${c.border} ${c.bg} p-4 transition-all hover:scale-[1.01]`}>
+                            <div className="flex items-start justify-between gap-3 mb-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-baseline gap-2 flex-wrap">
+                                  <p className="text-xl font-bold text-white">−{formatCurrency(parseFloat(w.amount))}</p>
+                                </div>
+                                <p className="text-xs text-gray-500 mt-0.5 truncate">
+                                  to <span className="text-gray-300 font-mono">{destination}</span>
+                                </p>
+                              </div>
+                              <span className={`px-2.5 py-1 rounded-full text-xs font-semibold uppercase tracking-wider ${c.text} ${c.bg} border ${c.border} whitespace-nowrap`}>
+                                {w.status}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-xs text-gray-500 pt-2 border-t border-white/5">
+                              <div className="flex items-center gap-1.5">
+                                <FiCalendar className="w-3 h-3" />
+                                <span>{new Date(w.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                                <span className="text-gray-600">•</span>
+                                <span>{new Date(w.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              </div>
+                              <span className="text-gray-600">#{w.id}</span>
+                            </div>
+                            {w.admin_note && (
+                              <div className="mt-2 pt-2 border-t border-white/5">
+                                <p className="text-xs text-gray-400">
+                                  <span className="text-gray-500">Note:</span> {w.admin_note}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+
+        {/* Methods Tab */}
+        {activeTab === 'methods' && (
+          <motion.div
+            key="methods"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="space-y-4"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-semibold text-white">Your Payment Methods</h3>
+              <button
+                onClick={() => setShowAddPayment(true)}
+                className="bg-dark-800 rounded-lg flex items-center justify-center px-4 py-2 text-sm"
+              >
+                <FiPlus className="w-4 h-4 mr-1" /> Add New
+              </button>
+            </div>
+
+            {paymentMethods.length === 0 ? (
+              <div className="text-center py-12 bg-dark-700 rounded-xl border border-dark-600">
+                <FiCreditCard className="w-12 h-12 text-gray-600 mx-auto mb-3" />
+                <p className="text-gray-400">No payment methods added yet</p>
+                <button
+                  onClick={() => setShowAddPayment(true)}
+                  className="mt-4 text-accent hover:underline"
+                >
+                  Add your first payment method
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-3">
+                {paymentMethods.map((method) => (
+                  <div
+                    key={method.id}
+                    className={`flex items-center justify-between p-4 rounded-xl border transition-all ${
+                      method.is_primary
+                        ? 'bg-accent/10 border-accent/30'
+                        : 'bg-dark-700 border-dark-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${
+                        method.type === 'upi' ? 'bg-purple-500/20 text-purple-400' :
+                        method.type === 'crypto' ? 'bg-orange-500/20 text-orange-400' :
+                        'bg-blue-500/20 text-blue-400'
+                      }`}>
+                        {getPaymentIcon(method.type)}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium text-white">{method.label}</p>
+                          {method.is_primary && (
+                            <span className="px-2 py-0.5 bg-accent/20 text-accent text-xs rounded-full">Primary</span>
+                          )}
+                        </div>
+                        <p className="text-sm text-gray-400">
+                          {method.type === 'upi' && method.upi_id}
+                          {method.type === 'crypto' && `${method.wallet_type} - ${method.wallet_address.slice(0, 10)}...${method.wallet_address.slice(-6)}`}
+                          {method.type === 'bank' && `${method.bank_name} - ****${method.account_number.slice(-4)}`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {!method.is_primary && (
+                        <button
+                          onClick={() => handleSetPrimary(method.id)}
+                          className="p-2 text-gray-400 hover:text-accent rounded-lg hover:bg-dark-600 transition-colors"
+                          title="Set as primary"
+                        >
+                          <FiStar className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDeleteMethod(method.id)}
+                        className="p-2 text-gray-400 hover:text-red-400 rounded-lg hover:bg-dark-600 transition-colors"
+                        title="Delete"
+                      >
+                        <FiTrash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </motion.div>
+        )}
+
+        {/* Transfer Tab */}
+        {activeTab === 'transfer' && (
+          <motion.div
+            key="transfer"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="grid lg:grid-cols-2 gap-6"
+          >
+            {/* Transfer Form */}
+            <div className="bg-dark-700 rounded-xl border border-dark-600 p-6">
+              <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+                <FiSend className="w-5 h-5 text-accent" />
+                Send Funds
+              </h3>
+              <form onSubmit={handleTransferSubmit} className="space-y-4">
+                <div className="relative">
+                  <label className="block text-sm text-gray-400 mb-1">Recipient</label>
+                  <div className="relative">
+                    <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+                    <input
+                      type="text"
+                      value={transferForm.recipient}
+                      onChange={(e) => handleUserSearch(e.target.value)}
+                      placeholder="Search by username or email"
+                      className="input-premium w-full pl-10"
+                      required
+                    />
+                  </div>
+                  {userSearchResults.length > 0 && (
+                    <div className="absolute z-10 w-full mt-1 bg-dark-800 border border-dark-600 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                      {userSearchResults.map((u) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => handleSelectRecipient(u)}
+                          className="w-full px-4 py-2 flex items-center gap-3 hover:bg-dark-700 text-left"
+                        >
+                          <div className="w-8 h-8 rounded-full bg-accent/20 flex items-center justify-center">
+                            <FiUser className="w-4 h-4 text-accent" />
+                          </div>
+                          <div>
+                            <p className="text-white text-sm">{u.username}</p>
+                            <p className="text-gray-500 text-xs">{u.email}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {selectedRecipient && (
+                    <div className="mt-2 px-3 py-2 bg-accent/10 border border-accent/30 rounded-lg flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <FiCheck className="text-accent" />
+                        <span className="text-sm text-white">{selectedRecipient.username}</span>
+                      </div>
+                      <button type="button" onClick={() => { setSelectedRecipient(null); setTransferForm({ ...transferForm, recipient: '' }); }}>
+                        <FiX className="text-gray-400 hover:text-white" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm text-gray-400 mb-1">Amount</label>
+                  <input
+                    type="number"
+                    value={transferForm.amount}
+                    onChange={(e) => setTransferForm({ ...transferForm, amount: e.target.value })}
+                    placeholder="100"
+                    min="1"
+                    max={balance.balance}
+                    className="input-premium w-full"
+                    required
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Available: {formatCurrency(balance.balance)}</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm text-gray-400 mb-1">Note (optional)</label>
+                  <input
+                    type="text"
+                    value={transferForm.note}
+                    onChange={(e) => setTransferForm({ ...transferForm, note: e.target.value })}
+                    placeholder="Thanks for the help!"
+                    className="input-premium w-full"
+                    maxLength={100}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!selectedRecipient || !transferForm.amount}
+                  className="btn-premium w-full py-3 flex items-center justify-center"
+                >
+                  <FiSend className="w-4 h-4 mr-2" />
+                  Send Funds
+                </button>
+              </form>
+            </div>
+
+            {/* Transfer History */}
+            <div className="bg-dark-700 rounded-xl border border-dark-600 p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold text-white">Transfer History</h3>
+                <div className="flex gap-1 bg-dark-800 rounded-lg p-1">
+                  {['all', 'sent', 'received'].map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => setTransferFilter(f)}
+                      className={`px-3 py-1 text-xs rounded-md transition-colors ${
+                        transferFilter === f ? 'bg-accent text-dark-900' : 'text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      {f.charAt(0).toUpperCase() + f.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredTransfers.length === 0 ? (
+                <div className="text-center py-8 text-gray-500">
+                  <FiSend className="w-10 h-10 mx-auto mb-2 opacity-50" />
+                  <p>No transfers yet</p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-80 overflow-y-auto">
+                  {filteredTransfers.map((t, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-3 bg-dark-800 rounded-lg">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                          t.direction === 'sent' ? 'bg-red-500/20' : 'bg-green-500/20'
+                        }`}>
+                          {t.direction === 'sent'
+                            ? <FiArrowUp className="w-4 h-4 text-red-400" />
+                            : <FiArrowDown className="w-4 h-4 text-green-400" />
+                          }
+                        </div>
+                        <div>
+                          <p className="text-sm text-white">
+                            {t.direction === 'sent' ? `To ${t.recipient}` : `From ${t.sender}`}
+                          </p>
+                          {t.note && <p className="text-xs text-gray-500">{t.note}</p>}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <p className={`font-medium ${t.direction === 'sent' ? 'text-red-400' : 'text-green-400'}`}>
+                          {t.direction === 'sent' ? '-' : '+'}{formatCurrency(t.amount)}
+                        </p>
+                        <p className="text-xs text-gray-500">{new Date(t.created_at).toLocaleDateString()}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+
+        {/* Analytics Tab */}
+        {activeTab === 'analytics' && (
+          <motion.div
+            key="analytics"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="space-y-3"
+          >
+            {/* Date Range Selector */}
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-white">Wallet Analytics</h3>
+              <div className="flex gap-1 bg-dark-700 rounded-lg p-1">
+                {[
+                  { value: '7', label: '7 Days' },
+                  { value: '30', label: '30 Days' },
+                  { value: '90', label: '90 Days' },
+                  { value: '365', label: 'All Time' },
+                ].map((range) => (
+                  <button
+                    key={range.value}
+                    onClick={() => setAnalyticsRange(range.value)}
+                    className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
+                      analyticsRange === range.value ? 'bg-accent text-dark-900' : 'text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    {range.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Quick Stats */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-dark-700 rounded-xl border border-dark-600 p-4">
+                <p className="text-gray-400 text-sm mb-1">Net Profit/Loss</p>
+                <p className={`text-2xl font-bold ${analytics.stats.netProfitLoss >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                  {analytics.stats.netProfitLoss >= 0 ? '+' : ''}{formatCurrency(analytics.stats.netProfitLoss)}
+                </p>
+              </div>
+              <div className="bg-dark-700 rounded-xl border border-dark-600 p-4">
+                <p className="text-gray-400 text-sm mb-1">Wins</p>
+                <p className="text-2xl font-bold text-white">{analytics.stats.winCount}</p>
+              </div>
+              <div className="bg-dark-700 rounded-xl border border-dark-600 p-4">
+                <p className="text-gray-400 text-sm mb-1">Avg Transaction</p>
+                <p className="text-2xl font-bold text-white">{formatCurrency(analytics.stats.avgTransaction)}</p>
+              </div>
+              <div className="bg-dark-700 rounded-xl border border-dark-600 p-4">
+                <p className="text-gray-400 text-sm mb-1">Total Transactions</p>
+                <p className="text-2xl font-bold text-white">{analytics.stats.totalTransactions}</p>
+              </div>
+            </div>
+
+            {/* Charts */}
+            <div className="grid lg:grid-cols-2 gap-6">
+              {/* Spending Trends */}
+              <div className="bg-dark-700 rounded-xl border border-dark-600 p-4">
+                <h4 className="text-white font-medium mb-4">Spending vs Earnings</h4>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={analytics.spendingTrends}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                      <XAxis dataKey="date" stroke="#9CA3AF" tick={{ fontSize: 12 }} />
+                      <YAxis stroke="#9CA3AF" tick={{ fontSize: 12 }} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#1F2937', border: '1px solid #374151', borderRadius: '8px' }}
+                        labelStyle={{ color: '#fff' }}
+                      />
+                      <Area type="monotone" dataKey="earned" stroke="#10B981" fill="#10B981" fillOpacity={0.3} name="Earned" />
+                      <Area type="monotone" dataKey="spent" stroke="#EF4444" fill="#EF4444" fillOpacity={0.3} name="Spent" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Earnings Breakdown */}
+              <div className="bg-dark-700 rounded-xl border border-dark-600 p-4">
+                <h4 className="text-white font-medium mb-4">Earnings by Source</h4>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={analytics.earningsBreakdown}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={60}
+                        outerRadius={80}
+                        paddingAngle={5}
+                        dataKey="value"
+                        label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                        labelLine={false}
+                      >
+                        {analytics.earningsBreakdown.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#1F2937', border: '1px solid #374151', borderRadius: '8px' }}
+                        formatter={(value) => formatCurrency(value)}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Transaction Volume */}
+              <div className="bg-dark-700 rounded-xl border border-dark-600 p-4 lg:col-span-2">
+                <h4 className="text-white font-medium mb-4">Transaction Volume by Type</h4>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={analytics.transactionVolume}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                      <XAxis dataKey="name" stroke="#9CA3AF" tick={{ fontSize: 12 }} />
+                      <YAxis stroke="#9CA3AF" tick={{ fontSize: 12 }} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#1F2937', border: '1px solid #374151', borderRadius: '8px' }}
+                        labelStyle={{ color: '#fff' }}
+                      />
+                      <Bar dataKey="count" fill="#00D4AA" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+      </AnimatePresence>
+
+      {/* Add Payment Method Modal */}
+      <AnimatePresence>
+        {showAddPayment && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            onClick={() => setShowAddPayment(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-dark-800 rounded-2xl border border-dark-600 p-6 w-full max-w-md"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-center mb-6">
+                <h3 className="text-xl font-semibold text-white">Add Payment Method</h3>
+                <button
+                  onClick={() => setShowAddPayment(false)}
+                  className="p-2 text-gray-400 hover:text-white rounded-lg hover:bg-dark-700"
+                >
+                  <FiX className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex gap-2 mb-6">
+                {[
+                  { id: 'bank', label: 'Bank', icon: BsBank2 },
+                  { id: 'upi', label: 'UPI', icon: FiCreditCard },
+                  { id: 'crypto', label: 'Crypto', icon: SiBitcoin },
+                ].map((type) => (
+                  <button
+                    key={type.id}
+                    onClick={() => !type.disabled && setPaymentType(type.id)}
+                    disabled={type.disabled}
+                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-all ${
+                      type.disabled
+                        ? 'bg-dark-700 text-gray-600 cursor-not-allowed opacity-50'
+                        : paymentType === type.id
+                        ? 'bg-accent text-dark-900'
+                        : 'bg-dark-700 text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    <type.icon className="w-4 h-4" />
+                    {type.label}
+                  </button>
+                ))}
+              </div>
+
+              {paymentType === 'upi' && (
+                <form onSubmit={handleAddUpi} className="space-y-4">
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">UPI ID</label>
+                    <input
+                      type="text"
+                      value={upiForm.upi_id}
+                      onChange={(e) => setUpiForm({ ...upiForm, upi_id: e.target.value })}
+                      className="input-premium w-full"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Label (optional)</label>
+                    <input
+                      type="text"
+                      value={upiForm.label}
+                      onChange={(e) => setUpiForm({ ...upiForm, label: e.target.value })}
+                      className="input-premium w-full"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn-premium w-full py-3"
+                  >
+                    {submitting ? 'Adding...' : 'Add UPI'}
+                  </button>
+                </form>
+              )}
+
+              {paymentType === 'crypto' && (
+                <form onSubmit={handleAddCrypto} className="space-y-4">
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Wallet Type</label>
+                    <select
+                      value={cryptoForm.wallet_type}
+                      onChange={(e) => setCryptoForm({ ...cryptoForm, wallet_type: e.target.value })}
+                      className="input-premium w-full"
+                    >
+                      {CRYPTO_TYPES.map((type) => (
+                        <option key={type.value} value={type.value}>{type.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Wallet Address</label>
+                    <input
+                      type="text"
+                      value={cryptoForm.wallet_address}
+                      onChange={(e) => setCryptoForm({ ...cryptoForm, wallet_address: e.target.value })}
+                      className="input-premium w-full"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Label (optional)</label>
+                    <input
+                      type="text"
+                      value={cryptoForm.label}
+                      onChange={(e) => setCryptoForm({ ...cryptoForm, label: e.target.value })}
+                      className="input-premium w-full"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn-premium w-full py-3"
+                  >
+                    {submitting ? 'Adding...' : 'Add Wallet'}
+                  </button>
+                </form>
+              )}
+
+              {paymentType === 'bank' && (
+                <form onSubmit={handleAddBank} className="space-y-4">
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Account Holder Name</label>
+                    <input
+                      type="text"
+                      value={bankForm.account_holder}
+                      onChange={(e) => setBankForm({ ...bankForm, account_holder: e.target.value })}
+                      className="input-premium w-full"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Account Number</label>
+                    <input
+                      type="text"
+                      value={bankForm.account_number}
+                      onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value })}
+                      className="input-premium w-full"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">IFSC Code</label>
+                    <input
+                      type="text"
+                      value={bankForm.ifsc_code}
+                      onChange={(e) => setBankForm({ ...bankForm, ifsc_code: e.target.value.toUpperCase() })}
+                      className="input-premium w-full"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn-premium w-full py-3"
+                  >
+                    {submitting ? 'Adding...' : 'Add Bank Account'}
+                  </button>
+                </form>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Transfer Confirmation Modal */}
+      <AnimatePresence>
+        {showTransferConfirm && selectedRecipient && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            onClick={() => setShowTransferConfirm(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-dark-800 rounded-2xl border border-dark-600 p-6 w-full max-w-sm"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="text-center">
+                <div className="w-16 h-16 bg-accent/20 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <FiSend className="w-8 h-8 text-accent" />
+                </div>
+                <h3 className="text-xl font-semibold text-white mb-2">Confirm Transfer</h3>
+                <p className="text-gray-400 mb-6">
+                  Send <span className="text-accent font-bold">{formatCurrency(parseFloat(transferForm.amount) || 0)}</span> to <span className="text-white font-medium">{selectedRecipient.username}</span>?
+                </p>
+                {transferForm.note && (
+                  <p className="text-sm text-gray-500 mb-4 bg-dark-700 rounded-lg p-2">
+                    Note: {transferForm.note}
+                  </p>
+                )}
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setShowTransferConfirm(false)}
+                    className="flex-1 py-2 rounded-lg bg-dark-600 hover:bg-dark-500 text-white transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleConfirmTransfer}
+                    disabled={submitting}
+                    className="flex-1 btn-premium py-2"
+                  >
+                    {submitting ? 'Sending...' : 'Confirm'}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+    </div>
+  );
+}
+
+export default Wallet;

@@ -1,0 +1,28 @@
+# systemd unit for the loot backend.
+# Install: cp deploy/loot.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now loot
+#
+# Env precedence: EnvironmentFile= beats Environment=, and a later
+# EnvironmentFile beats an earlier one. .env.db comes last so the DB
+# credentials written by `newdb` always win. NODE_ENV and PORT live in .env.
+
+[Unit]
+Description=loot backend (Node.js API + socket.io)
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/loot/server
+EnvironmentFile=/var/www/loot/server/.env
+EnvironmentFile=-/var/www/loot/server/.env.db
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
