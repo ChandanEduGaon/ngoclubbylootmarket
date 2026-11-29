@@ -1,12 +1,12 @@
-# systemd unit for the loot backend.
-# Install: cp deploy/loot.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now loot
+# systemd unit for the ngoclub backend.
+# Install: cp deploy/ngoclub.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now ngoclub
 #
 # Env precedence: EnvironmentFile= beats Environment=, and a later
 # EnvironmentFile beats an earlier one. .env.db comes last so the DB
 # credentials written by `newdb` always win. NODE_ENV and PORT live in .env.
 
 [Unit]
-Description=loot backend (Node.js API + socket.io)
+Description=ngoclub backend (Node.js API + socket.io)
 After=network.target mysql.service
 Wants=mysql.service
 
@@ -14,9 +14,9 @@ Wants=mysql.service
 Type=simple
 User=www-data
 Group=www-data
-WorkingDirectory=/var/www/loot/server
-EnvironmentFile=/var/www/loot/server/.env
-EnvironmentFile=-/var/www/loot/server/.env.db
+WorkingDirectory=/var/www/ngoclub/server
+EnvironmentFile=/var/www/ngoclub/server/.env
+EnvironmentFile=-/var/www/ngoclub/server/.env.db
 ExecStart=/usr/bin/node src/index.js
 Restart=always
 RestartSec=5

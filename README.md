@@ -9,7 +9,7 @@ server/              Express API + socket.io, listens on 127.0.0.1:5000
 server/migrations/   SQL migrations (sql/*.sql) + runner (migrate.js)
 server/uploads/      Uploaded banners/media (keep across deploys)
 nginx.conf           nginx server block for the VPS
-deploy/              loot.service (systemd) + deploy.sh
+deploy/              ngoclub.service (systemd) + deploy.sh
 ```
 
 ## Run locally

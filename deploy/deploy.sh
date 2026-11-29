@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Build and (re)start loot on the VPS. Run as root from anywhere:
-#   bash /var/www/loot/deploy/deploy.sh
+# Build and (re)start ngoclub on the VPS. Run as root from anywhere:
+#   bash /var/www/ngoclub/deploy/deploy.sh
 # Steps: pull (if git) -> install backend deps -> build frontend -> migrate
 #        -> fix permissions -> install/restart systemd unit -> health check.
 set -euo pipefail
 
-APP=loot
-ROOT=/var/www/$APP
+APP=ngoclub
 DOMAIN=lootmarket.store
+# Project root = the folder this script lives in, one level up (/var/www/ngoclub).
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$ROOT"
 
@@ -15,8 +16,15 @@ if [ ! -f server/.env ]; then
   echo "ERROR: $ROOT/server/.env is missing. Copy server/.env.example and fill it in." >&2
   exit 1
 fi
+if [ ! -f server/.env.db ] && ! grep -q '^DB_NAME=' server/.env; then
+  echo "ERROR: no database credentials. Run: newdb $APP   (writes $ROOT/server/.env.db)" >&2
+  exit 1
+fi
 
 if [ -d .git ]; then
+  # Files become owned by www-data below; let root keep using git here.
+  git config --global --get-all safe.directory | grep -qxF "$ROOT" \
+    || git config --global --add safe.directory "$ROOT"
   echo "==> git pull"
   git pull --ff-only
 fi
