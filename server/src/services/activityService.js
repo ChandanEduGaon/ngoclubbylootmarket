@@ -6,8 +6,8 @@ const { randomMaskedName } = require('../utils/randomNames');
 
 const GAME_NAMES = [
   'Coin Flip', 'Dice Roll', 'Lucky Spin', 'Balloon Pop',
-  'Dragon Tower', 'Ice Field', 'Arrow Roulette', 'Egg Hatch', 'Fuse',
-  'Mutka King', 'UNO King', 'Shuffle Card', '7-Digit Lottery',
+  'Arrow Roulette', 'Egg Hatch',
+  'Mutka King', 'UNO King', '7-Digit Lottery',
 ];
 
 const GAME_RESULTS = {
@@ -15,14 +15,10 @@ const GAME_RESULTS = {
   'Dice Roll':       (a) => `rolled ${a}Z on Dice Roll`,
   'Lucky Spin':      (a) => `spun ${a}Z on Lucky Spin`,
   'Balloon Pop':     (a) => `popped ${a}Z on Balloon Pop`,
-  'Dragon Tower':    (a) => `climbed Dragon Tower for ${a}Z`,
-  'Ice Field':       (a) => `cleared Ice Field for ${a}Z`,
   'Arrow Roulette':  (a) => `hit ${a}Z on Arrow Roulette`,
   'Egg Hatch':       (a) => `hatched ${a}Z on Egg Hatch`,
-  'Fuse':            (a) => `defused Fuse for ${a}Z`,
   'Mutka King':      (a) => `crowned ${a}Z on Mutka King`,
   'UNO King':        (a) => `played the wild card for ${a}Z on UNO King`,
-  'Shuffle Card':    (a) => `nailed the shuffle for ${a}Z on Shuffle Card`,
   '7-Digit Lottery': (a) => `cashed out ${a}Z on the 7-Digit Lottery`,
 };
 
@@ -40,8 +36,6 @@ const ACTIVITY_TYPES = [
   { type: 'bonus_weekly',        descFn: (u, n, a) => `claimed ${a}Z weekly bonus` },
   { type: 'bonus_monthly',       descFn: (u, n, a) => `claimed ${a}Z monthly bonus` },
   { type: 'bonus_first_deposit', descFn: (u, n, a) => `unlocked a ${a}Z first-deposit bonus` },
-  { type: 'invest',              descFn: (u, n, a) => `invested ${a}Z` },
-  { type: 'invest_return',       descFn: (u, n, a) => `earned ${a}Z from an investment` },
 ];
 
 class ActivityService {
@@ -69,8 +63,6 @@ class ActivityService {
         bonus_weekly: 3,
         bonus_monthly: 2,
         bonus_first_deposit: 2,
-        invest: 4,
-        invest_return: 3,
       }
     };
   }
@@ -103,8 +95,6 @@ class ActivityService {
         bonus_weekly: parseInt(map.activity_weight_bonus_weekly) || 3,
         bonus_monthly: parseInt(map.activity_weight_bonus_monthly) || 2,
         bonus_first_deposit: parseInt(map.activity_weight_bonus_first_deposit) || 2,
-        invest: parseInt(map.activity_weight_invest) || 4,
-        invest_return: parseInt(map.activity_weight_invest_return) || 3,
       };
     } catch (err) {
       console.error('[ACTIVITY] Failed to load config:', err.message);

@@ -1,144 +1,39 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { motion } from 'framer-motion';
-import { FiArrowLeft, FiCrosshair } from 'react-icons/fi';
-import { Link } from 'react-router-dom';
+import { FiCrosshair } from '../../icons/fi';
 import toast from 'react-hot-toast';
 import useStore from '../../store/useStore';
 import { useCurrency } from '../../contexts/CurrencyContext';
-import { playArrowRoulette, getGameStats } from '../../services/api';
-import { sounds } from '../../utils/sounds';
+import { playArrowRoulette, getGameStats, getGameHistory } from '../../services/api';
 import GameResultOverlay from '../../components/GameResultOverlay';
 import usePageTitle from '../../hooks/usePageTitle';
 import GameHistory from '../../components/GameHistory';
-import GameCrossPromo from '../../components/GameCrossPromo';
-import GameLiveFeed from '../../components/GameLiveFeed';
-import BetStepper from '../../components/BetStepper';
 import { isDemoMode, demoArrowRoulette } from '../../utils/demoGame';
+import { useGameShell } from '../../components/gameShell/useGameShell';
+import { useGameSound } from '../../components/gameShell/useGameSound';
+import { GameTopRow, GameShell, GameHeaderBar } from '../../components/gameShell/GameShell';
+import GameSidebar from '../../components/gameShell/GameSidebar';
+import SplitLayout from '../../components/gameShell/SplitLayout';
+import ArrowStage, { arrowStageHeight, arrowLanding, RINGS } from '../../components/arrow/ArrowStage';
+import ArrowControls from '../../components/arrow/ArrowControls';
 
-const QUICK_AMOUNTS = [5, 10, 50, 100, 500, 1000];
+// Layout follows the shared game-page structure (see CLAUDE.md).
+// This page owns game state and the API call; every child is display / input only.
 
-// Visual rings from outermost to innermost (drawing order)
-const TARGET_SIZE = 340;
-const CENTER = TARGET_SIZE / 2;
-
-const RINGS = [
-  { label: '0.5x', outerR: 152, innerR: 126, color: '#374151' },
-  { label: '1x',   outerR: 126, innerR: 100, color: '#4338CA' },
-  { label: '1.5x', outerR: 100, innerR: 74,  color: '#6D28D9' },
-  { label: '2x',   outerR: 74,  innerR: 50,  color: '#2563EB' },
-  { label: '5x',   outerR: 50,  innerR: 28,  color: '#059669' },
-  { label: '10x',  outerR: 28,  innerR: 0,   color: '#D97706' },
-];
-
-// Maps backend ringIndex to visual ring for arrow placement
-// Backend: 0=miss, 1=0.5x, 2=1x, 3=1.5x, 4=2x, 5=5x, 6=10x
-const getArrowLanding = (ringIndex) => {
-  const angle = Math.random() * Math.PI * 2;
-
-  if (ringIndex === 0) {
-    const dist = 156 + Math.random() * 14;
-    return { x: CENTER + Math.cos(angle) * dist, y: CENTER + Math.sin(angle) * dist };
-  }
-
-  const ring = RINGS[ringIndex - 1];
-  const dist = ring.innerR + Math.random() * (ring.outerR - ring.innerR);
-  return { x: CENTER + Math.cos(angle) * dist, y: CENTER + Math.sin(angle) * dist };
-};
-
-function Target({ arrowPos, shooting }) {
-  const canvasRef = useRef(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const size = TARGET_SIZE;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = size * dpr;
-    canvas.height = size * dpr;
-    canvas.style.width = size + 'px';
-    canvas.style.height = size + 'px';
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const c = size / 2;
-
-    ctx.clearRect(0, 0, size, size);
-
-    // Draw rings from outer to inner
-    RINGS.forEach(ring => {
-      ctx.beginPath();
-      ctx.arc(c, c, ring.outerR, 0, Math.PI * 2);
-      ctx.fillStyle = ring.color;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    });
-
-    // Crosshair lines
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(c, c - 152); ctx.lineTo(c, c + 152);
-    ctx.moveTo(c - 152, c); ctx.lineTo(c + 152, c);
-    ctx.stroke();
-
-    // Ring labels — right side only
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    RINGS.forEach(ring => {
-      const midR = (ring.outerR + ring.innerR) / 2;
-      if (midR < 20) return;
-      const fontSize = midR > 50 ? 12 : midR > 30 ? 11 : 10;
-      ctx.font = `bold ${fontSize}px system-ui, sans-serif`;
-      ctx.fillStyle = 'rgba(255,255,255,0.7)';
-      ctx.fillText(ring.label.replace('x', ''), c + midR, c);
-    });
-
-    // Bullseye label (center)
-    ctx.font = 'bold 12px system-ui, sans-serif';
-    ctx.fillStyle = '#FDE68A';
-    ctx.fillText('10', c, c);
-  }, []);
-
-  return (
-    <div className="relative inline-block">
-      {/* Glow */}
-      <div className={`absolute inset-0 rounded-full transition-all duration-300 ${
-        shooting
-          ? 'shadow-[0_0_40px_rgba(239,68,68,0.3)]'
-          : 'shadow-[0_0_15px_rgba(239,68,68,0.1)]'
-      }`} />
-
-      <canvas
-        ref={canvasRef}
-        width={TARGET_SIZE}
-        height={TARGET_SIZE}
-        className="rounded-full border-2 border-white/10"
-      />
-
-      {/* Arrow hit marker */}
-      {arrowPos && (
-        <motion.div
-          initial={{ scale: 0, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 400, damping: 15, delay: 0.4 }}
-          className="absolute w-4 h-4 -ml-2 -mt-2"
-          style={{ left: arrowPos.x, top: arrowPos.y }}
-        >
-          <div className="w-full h-full rounded-full bg-red-500 border-2 border-white shadow-[0_0_12px_rgba(239,68,68,0.6)]" />
-          {/* Arrow tail */}
-          <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 w-0.5 h-3 bg-red-400/60 rounded-full" />
-        </motion.div>
-      )}
-    </div>
-  );
-}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const parseDetails = (d) => { try { return typeof d === 'string' ? JSON.parse(d) : d || {}; } catch { return {}; } };
 
 function ArrowRoulette() {
   usePageTitle('Arrow Roulette');
 
   const { user, checkAuth } = useStore();
   const { formatCurrency } = useCurrency();
+  const isDemo = isDemoMode(user);
+
+  const shell = useGameShell({ slug: 'arrow-roulette', title: 'Arrow Roulette', shareText: 'Shoot the target: closer to the centre wins up to 10x!' });
+  // sound: one click on every control in the game container (ZzFX), with a mute toggle
+  const { muted, toggleMute } = useGameSound({ storageKey: 'arrow_muted', containerRef: shell.shellRef });
+  const [rulesOpen, setRulesOpen] = useState(false);
+
   const [amount, setAmount] = useState('');
   const [shooting, setShooting] = useState(false);
   const [arrowPos, setArrowPos] = useState(null);
@@ -147,28 +42,55 @@ function ArrowRoulette() {
   const [stats, setStats] = useState(null);
   const [historyKey, setHistoryKey] = useState(0);
 
-  useEffect(() => { loadData(); }, [user]);
+  const [session, setSession] = useState([]);       // this session's shots, newest first
+  const [savedRounds, setSavedRounds] = useState([]);
+  const netRef = useRef(0);
 
-  const loadData = async () => {
+  // auto-shoot
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoRounds, setAutoRounds] = useState(10);
+  const [stopProfit, setStopProfit] = useState('');
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [autoLeft, setAutoLeft] = useState(0);
+  const auto = useRef({ running: false, left: 0 });
+
+
+  useEffect(() => () => { auto.current.running = false; }, []);
+
+  const loadData = useCallback(async () => {
     if (!user) return;
     try {
       const statsRes = await getGameStats();
-      const arStats = (statsRes.data.data || []).find(s => s.game_type === 'arrow_roulette');
-      setStats(arStats || null);
-    } catch (err) {}
-  };
-
-  const handleShoot = async () => {
-    const betAmount = parseFloat(amount);
-    if (!betAmount || betAmount <= 0) {
-      toast.error('Enter a valid bet amount');
-      return;
+      setStats((statsRes.data.data || []).find(s => s.game_type === 'arrow_roulette') || null);
+    } catch {
+      // stats are optional
     }
+  }, [user]);
+
+  useEffect(() => { loadData(); }, [loadData]);
+
+  // seed the history strip from saved shots
+  useEffect(() => {
+    if (!user) return undefined;
+    let cancelled = false;
+    getGameHistory(1, 30, 'arrow_roulette')
+      .then(res => {
+        if (cancelled) return;
+        const bets = res.data.data?.bets || [];
+        setSavedRounds(bets.map(b => ({ id: b.id, label: parseDetails(b.details).ringLabel || b.result || 'MISS', win: !!b.is_win })));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user, historyKey]);
+
+  // One shot. Returns true when it completed so auto-shoot knows whether to continue.
+  const playRound = async () => {
+    const betAmount = parseFloat(amount);
+    if (!betAmount || betAmount <= 0) { toast.error('Enter a valid bet amount'); return false; }
 
     setShooting(true);
     setArrowPos(null);
     setResult(null);
-    sounds.click();
 
     try {
       const res = isDemoMode(user)
@@ -176,31 +98,60 @@ function ArrowRoulette() {
         : await playArrowRoulette(betAmount);
       const data = res.data.data;
 
-      // Play arrow sound
-      sounds.arrowShoot();
+      // The server picked the ring; the arrow only shows it.
+      await sleep(250);
+      setArrowPos(arrowLanding(data.ringIndex));
+      await sleep(350);
+      await sleep(550);
 
-      // Calculate arrow landing position
-      const landing = getArrowLanding(data.ringIndex);
-      await new Promise(r => setTimeout(r, 400));
-
-      setArrowPos(landing);
-      sounds.arrowHit();
-
-      // Wait for impact, then show result
-      await new Promise(r => setTimeout(r, 800));
-
+      const delta = data.isWin ? (parseFloat(data.winAmount) || 0) - betAmount : -betAmount;
+      netRef.current += delta;
+      setSession(s => [{ id: `s${Date.now()}`, label: data.result || 'MISS', win: !!data.isWin }, ...s].slice(0, 30));
       setResult(data);
-      setShowResult(true);
+      setShowResult(!auto.current.running);
+
       if (!data.isDemo) {
         checkAuth();
         loadData();
         setHistoryKey(k => k + 1);
       }
+      return true;
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to play');
+      return false;
     } finally {
       setShooting(false);
     }
+  };
+
+  const startAuto = async () => {
+    const rounds = autoRounds || Infinity;
+    auto.current = { running: true, left: rounds };
+    setAutoRunning(true);
+    setAutoLeft(autoRounds);
+    const stopAt = parseFloat(stopProfit) || 0;
+    const startNet = netRef.current;
+
+    while (auto.current.running) {
+      const ok = await playRound();
+      if (!ok || !auto.current.running) break;
+      auto.current.left -= 1;
+      setAutoLeft(Number.isFinite(auto.current.left) ? auto.current.left : 0);
+      if (auto.current.left <= 0) break;
+      if (stopAt > 0 && netRef.current - startNet >= stopAt) { toast.success('Profit target reached'); break; }
+      await sleep(900);
+    }
+    auto.current.running = false;
+    setAutoRunning(false);
+  };
+
+  const stopAuto = () => { auto.current.running = false; };
+
+  // One tap shoots at the current bet (or starts auto-shoot when Auto is on).
+  const onShoot = () => {
+    if (shooting || autoRunning) return;
+    if (autoEnabled) startAuto();
+    else playRound();
   };
 
   const closeResult = useCallback(() => {
@@ -208,197 +159,127 @@ function ArrowRoulette() {
     setArrowPos(null);
   }, []);
 
-  const winRate = stats ? ((stats.wins / stats.total_bets) * 100).toFixed(1) : '0.0';
+  const winRate = stats && stats.total_bets ? ((stats.wins / stats.total_bets) * 100).toFixed(1) : '0.0';
   const netProfit = stats ? (parseFloat(stats.total_won) - parseFloat(stats.total_wagered)).toFixed(2) : '0.00';
+  const stripItems = (isDemo || !user ? session : savedRounds).slice(0, 30);
+
+  const renderHistoryItem = useCallback((bet) => {
+    const details = parseDetails(bet.details);
+    return (
+      <div key={bet.id} className="flex items-center justify-between px-3 py-2">
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-gray-100 truncate">
+            {formatCurrency(parseFloat(bet.bet_amount))} · hit {details.ringLabel || bet.result || 'Miss'}
+          </p>
+          <p className="text-[11px] text-gray-400 truncate">{new Date(bet.created_at).toLocaleString()}</p>
+        </div>
+        <span className={`text-[13px] font-semibold tabular-nums shrink-0 ${bet.is_win ? 'text-emerald-400' : 'text-rose-400'}`}>
+          {bet.is_win ? `+${formatCurrency(parseFloat(bet.win_amount))}` : `-${formatCurrency(parseFloat(bet.bet_amount))}`}
+        </span>
+      </div>
+    );
+  }, [formatCurrency]);
+
+  // Round pill: result text in green (win) or red (loss); no dot, no border. Newest is larger.
+  const renderPill = (it, i) => (
+    <span
+      key={it.id ?? i}
+      title={`Hit ${it.label} - ${it.win ? 'win' : 'loss'}`}
+      className={`relative shrink-0 rounded-full bg-dark-400 font-bold tabular-nums ${i === 0 ? 'px-3 py-1 text-[13px]' : 'px-2.5 py-0.5 text-xs'} ${it.win ? 'text-emerald-400' : 'text-red-400'}`}
+    >
+      {it.label}
+    </span>
+  );
 
   return (
-    <div className="mx-auto">
-      <GameResultOverlay
-        result={result}
-        show={showResult && !shooting}
-        onClose={closeResult}
-        title="arrow"
-      />
+    <div className="space-y-3 pb-4">
+      <GameTopRow mode={isDemo ? 'DEMO' : 'LIVE'} shell={shell} />
 
-      <Link to="/games" className="inline-flex items-center gap-2 text-gray-400 hover:text-white mb-4 transition-colors">
-        <FiArrowLeft className="w-4 h-4" />
-        <span className="text-sm">Back to Games</span>
-      </Link>
+      <GameShell shell={shell} Icon={FiCrosshair} title="Arrow Roulette" scroll>
+        {/* popup lives inside the container so it still shows in full screen; anchors to the stage */}
+        <GameResultOverlay
+          result={result}
+          show={showResult && !shooting && !autoRunning}
+          onClose={closeResult}
+          title="arrow"
+        />
 
-      <div className="grid grid-cols-1 md:grid-cols-[2fr_3fr] gap-4">
-        {/* Sidebar: Stats + History (left on md+, below on mobile) */}
-        <div className="md:order-1 order-2 space-y-4">
-          {stats && (
-            <div className="grid grid-cols-3 md:grid-cols-1 gap-3">
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Total Shots</p>
-                <p className="text-sm font-bold text-white">{stats.total_bets}</p>
-              </div>
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Win Rate</p>
-                <p className="text-sm font-bold text-white">{winRate}%</p>
-              </div>
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Net Profit</p>
-                <p className={`text-sm font-bold ${parseFloat(netProfit) >= 0 ? 'text-accent' : 'text-red-400'}`}>
-                  {parseFloat(netProfit) >= 0 ? '+' : ''}{formatCurrency(netProfit)}
-                </p>
-              </div>
+        <div className="relative">
+          <GameHeaderBar
+            Icon={FiCrosshair}
+            title="Arrow Roulette"
+            muted={muted}
+            onToggleMute={toggleMute}
+            payouts={[{ label: 'Miss', color: '#02141d' }, ...RINGS.map(r => ({ label: r.label, color: r.color }))]}
+            onRules={() => setRulesOpen(o => !o)}
+            balance={user?.balance}
+            balanceTo="/wallet"
+          />
+          {rulesOpen && (
+            <div className="absolute right-2 top-full mt-2 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-xl bg-dark-400 border border-white/10 shadow-2xl p-3 text-xs text-gray-300 space-y-1.5">
+              <p className="text-white font-bold text-sm">How to play</p>
+              <p>1. Set your bet.</p>
+              <p>2. Tap <b>Shoot</b> (or the target itself).</p>
+              <p>3. The ring your arrow hits sets your win: 0.5x on the outer ring up to <b className="text-emerald-400">10x</b> on the bullseye. A miss pays nothing.</p>
+              <p>4. <b>Auto-shoot</b>: turn it on, choose the rounds, then press <b>Start Auto</b>. An optional profit stop ends it early.</p>
+              <p>5. Every result is decided by the server; the arrow only shows it.</p>
+              <p className="text-gray-500">DEMO mode is practice play when your balance is empty.</p>
+              <button type="button" onClick={() => setRulesOpen(false)} className="mt-1 text-accent-300 font-semibold">Got it</button>
             </div>
           )}
-
-          <GameHistory
-            gameType="arrow_roulette"
-            title="Recent Shots"
-            refreshKey={historyKey}
-            renderItem={(bet) => {
-              const details = typeof bet.details === 'string' ? JSON.parse(bet.details) : bet.details;
-              return (
-                <div key={bet.id} className="flex items-center justify-between px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${
-                      bet.is_win ? 'bg-accent/20 text-accent' : 'bg-red-500/20 text-red-400'
-                    }`}>
-                      {bet.result}
-                    </div>
-                    <div>
-                      <p className="text-sm text-white">
-                        Bet <span className="font-semibold">{formatCurrency(parseFloat(bet.bet_amount))}</span>
-                        {bet.is_win && <span className="text-accent ml-1">({parseFloat(bet.multiplier)}x)</span>}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        Hit: {details?.ringLabel || 'Miss'}
-                        {' \u00B7 '}{new Date(bet.created_at).toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                  <span className={`text-sm font-bold ${bet.is_win ? 'text-accent' : 'text-red-400'}`}>
-                    {bet.is_win ? `+${formatCurrency(parseFloat(bet.win_amount))}` : `-${formatCurrency(parseFloat(bet.bet_amount))}`}
-                  </span>
-                </div>
-              );
-            }}
-          />
         </div>
 
-        {/* Game (right on md+, top on mobile) */}
-        <div className="md:order-2 order-1">
-      <div className="rounded-xl p-6 relative">
-        <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-white flex items-center justify-center gap-3">
-            <FiCrosshair className="w-7 h-7 text-red-400" />
-            Arrow Roulette
-          </h1>
-          <p className="text-gray-400 text-sm mt-1">Shoot the target — closer to center = bigger win</p>
-        </div>
+        <SplitLayout
+          shell={shell}
+          getFull={arrowStageHeight}
+          stage={(shrink) => (
+            <ArrowStage
+              large={shell.isFullscreen}
+              shrink={shrink}
+              arrowPos={arrowPos}
+              shooting={shooting}
+              onShoot={onShoot}
+              canShoot={!shooting && !autoRunning}
+            />
+          )}
+          controls={
+            <ArrowControls
+              amount={amount}
+              setAmount={setAmount}
+              balance={user?.balance}
+              busy={shooting || autoRunning}
+             
+              onShoot={onShoot}
+              onStopAuto={stopAuto}
+              autoEnabled={autoEnabled}
+              setAutoEnabled={setAutoEnabled}
+              autoRounds={autoRounds}
+              setAutoRounds={setAutoRounds}
+              stopProfit={stopProfit}
+              setStopProfit={setStopProfit}
+              autoRunning={autoRunning}
+              autoLeft={autoLeft}
+            />
+          }
+          historyItems={stripItems}
+          renderPill={renderPill}
+          activity={
+            <GameSidebar
+              formatCurrency={formatCurrency}
+              roundStatus={shooting ? 'Shooting' : 'Ready'}
+              roundStatusBusy={shooting}
+              myCount={stats?.total_bets ?? 0}
+              myCountLabel="shots"
+              myStats={stats ? [
+                { label: 'Win rate', value: `${winRate}%` },
+                { label: 'Net', value: `${parseFloat(netProfit) >= 0 ? '+' : ''}${formatCurrency(netProfit)}`, tone: parseFloat(netProfit) >= 0 ? 'text-emerald-400' : 'text-rose-400' },
+              ] : []}
+              myContent={<GameHistory gameType="arrow_roulette" title="Recent Shots" refreshKey={historyKey} renderItem={renderHistoryItem} />}
+            />
+          }
+        />
+      </GameShell>
 
-        <GameLiveFeed />
-
-        {/* Target */}
-        <div className="flex justify-center mb-6 py-2">
-          <Target arrowPos={arrowPos} shooting={shooting} />
-        </div>
-
-        {/* Ring Legend */}
-        <div className="flex flex-wrap justify-center gap-2 mb-5">
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs bg-white/5">
-            <div className="w-2 h-2 rounded-full bg-gray-500" />
-            <span className="text-gray-400">Miss 0x</span>
-          </div>
-          {RINGS.map(ring => (
-            <div
-              key={ring.label}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs"
-              style={{ backgroundColor: ring.color + '33' }}
-            >
-              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: ring.color }} />
-              <span className="text-gray-300">{ring.label}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Bet Amount */}
-        <div className="mb-4 hidden md:block">
-          <label className="text-sm text-gray-400 mb-2 block">Bet Amount</label>
-          <input
-            type="number"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder="Enter amount..."
-            disabled={shooting}
-            className="w-full px-4 py-3 rounded-lg bg-dark-700/60 border border-white/10 text-white placeholder-gray-500 focus:outline-none focus:border-red-500/50 transition-colors"
-          />
-          <div className="flex flex-wrap gap-2 mt-2">
-            {QUICK_AMOUNTS.map(qa => (
-              <button
-                key={qa}
-                onClick={() => { if (!shooting) { setAmount(String(qa)); sounds.tap(); } }}
-                disabled={shooting}
-                className="px-3 py-1.5 rounded-lg bg-dark-700/60 border border-white/10 text-gray-400 text-xs hover:text-white hover:border-white/20 transition-colors"
-              >
-                {formatCurrency(qa)}
-              </button>
-            ))}
-            <button
-              onClick={() => { if (!shooting && user?.balance) { setAmount(String(Math.floor(user.balance))); sounds.tap(); } }}
-              disabled={shooting}
-              className="px-3 py-1.5 rounded-lg bg-dark-700/60 border border-white/10 text-gray-400 text-xs hover:text-white hover:border-white/20 transition-colors"
-            >
-              MAX
-            </button>
-          </div>
-        </div>
-
-        {/* Shoot Button */}
-            <div className="fixed bottom-0 left-0 right-0 z-30 p-3 pb-4 bg-dark-500/95 backdrop-blur-sm border-t border-white/5 md:static md:p-0 md:bg-transparent md:backdrop-blur-none md:border-0">
-          <div className="md:hidden">
-            <BetStepper amount={amount} setAmount={setAmount} disabled={shooting} />
-          </div>
-          <div className="flex gap-2 mb-2 md:hidden">
-            {QUICK_AMOUNTS.map(qa => (
-              <button
-                key={qa}
-                onClick={() => { if (!shooting) { setAmount(String(qa)); sounds.tap(); } }}
-                disabled={shooting}
-                className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-colors ${amount === String(qa) ? 'bg-accent/20 border-accent/40 text-accent' : 'bg-dark-700/60 border-white/10 text-gray-400 hover:text-white'}`}
-              >
-                {qa}
-              </button>
-            ))}
-            <button
-              onClick={() => { if (!shooting && user?.balance) { setAmount(String(Math.floor(user.balance))); sounds.tap(); } }}
-              disabled={shooting}
-              className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-colors ${user?.balance && amount === String(Math.floor(user.balance)) ? 'bg-accent/20 border-accent/40 text-accent' : 'bg-dark-700/60 border-white/10 text-gray-400 hover:text-white'}`}
-            >
-              MAX
-            </button>
-          </div>
-          <motion.button
-            whileHover={!shooting ? { scale: 1.02 } : {}}
-            whileTap={!shooting ? { scale: 0.98 } : {}}
-            onClick={handleShoot}
-            disabled={shooting || !amount}
-            className={`w-full py-4 rounded-xl font-bold text-lg transition-all ${
-              shooting || !amount
-                ? 'bg-dark-700/60 border border-white/10 text-gray-500 cursor-not-allowed'
-                : 'btn-premium'
-            }`}
-          >
-            {shooting ? (
-              <span className="flex items-center justify-center gap-2">
-                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Shooting...
-              </span>
-            ) : (
-              'Shoot!'
-            )}
-          </motion.button>
-        </div>
-      </div>
-        </div>
-      </div>
-      <GameCrossPromo currentGame="arrow-roulette" />
-        <div className="h-36 md:hidden"></div>
     </div>
   );
 }

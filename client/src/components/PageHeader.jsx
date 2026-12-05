@@ -14,7 +14,7 @@ function PageHeader({ icon: Icon, title, description, iconColor = 'text-accent',
           </div>
         )}
         <div>
-          <h1 className="text-xl font-bold text-white">{title}</h1>
+          <h1 className="text-xl font-semibold text-white">{title}</h1>
           {description && (
             <p className="text-gray-500 text-sm mt-0.5">{description}</p>
           )}

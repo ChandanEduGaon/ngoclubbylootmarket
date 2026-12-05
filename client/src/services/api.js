@@ -74,9 +74,10 @@ export const scheduleTicketCashout = (ticketId, matchedDigits) => api.post(`/lot
 
 // Wallet
 export const getWalletBalance = () => api.get('/wallet/balance');
+// Wallet analytics for one period: days = 7 | 30 | 90 | all
+export const getWalletAnalytics = (days = '30') => api.get(`/wallet/analytics?days=${days}`);
 export const getTransactions = (page = 1, limit = 100) =>
   api.get(`/wallet/transactions?page=${page}&limit=${limit}`);
-export const deposit = (amount) => api.post('/wallet/deposit', { amount });
 export const withdraw = (amount) => api.post('/wallet/withdraw', { amount });
 
 // Payment Methods
@@ -88,26 +89,22 @@ export const addBankMethod = (data) => api.post('/wallet/payment-methods/bank', 
 export const setPrimaryPaymentMethod = (id) => api.put(`/wallet/payment-methods/${id}/primary`);
 export const deletePaymentMethod = (id) => api.delete(`/wallet/payment-methods/${id}`);
 
-// Zynk Packages & Checkout
-export const getZynkPackages = () => api.get('/wallet/packages');
-export const getPaymentSettings = () => api.get('/wallet/payment-settings');
-export const checkout = (package_id, payment_method, payment_account_id, payment_reference, payment_note) => {
-  const payload = { package_id, payment_method };
-  if (payment_account_id) payload.payment_account_id = payment_account_id;
-  if (payment_reference) payload.payment_reference = payment_reference;
-  if (payment_note) payload.payment_note = payment_note;
-  return api.post('/wallet/checkout', payload);
-};
-export const getUserOrders = (page = 1) => api.get(`/wallet/orders?page=${page}`);
-export const cancelOrder = (orderId) => api.post(`/wallet/orders/${orderId}/cancel`);
-// Legacy
-export const buyZynkPackage = (package_id) => api.post('/wallet/buy-zynk', { package_id });
-export const completePurchase = (orderId) => api.post(`/wallet/complete-purchase/${orderId}`);
-
-// Razorpay deposit (via Mentra) — create an order, open in-page checkout, poll its status
-export const createRazorpayDeposit = (package_id) => api.post('/wallet/razorpay/create', { package_id });
-export const getRazorpayStatus = (orderId) => api.get(`/wallet/razorpay/status/${orderId}`);
-export const cancelRazorpayDeposit = (orderId) => api.post(`/wallet/razorpay/cancel/${orderId}`);
+// Deposits (manual, amount-based). The Idempotency-Key makes a retried submit
+// (double tap, flaky network) return the same deposit instead of a second one.
+export const getDepositConfig = () => api.get('/wallet/deposit-config');
+export const submitDeposit = ({ amount, paymentMethod, paymentAccountId, paymentReference }, idempotencyKey) =>
+  api.post(
+    '/wallet/deposit',
+    {
+      amount,
+      payment_method: paymentMethod,
+      payment_account_id: paymentAccountId || null,
+      payment_reference: paymentReference,
+    },
+    idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined
+  );
+export const getMyDeposits = (page = 1) => api.get(`/wallet/deposits?page=${page}`);
+export const cancelDeposit = (id) => api.post(`/wallet/deposits/${id}/cancel`);
 
 // Withdrawals
 export const getWithdrawals = (page = 1) => api.get(`/wallet/withdrawals?page=${page}`);
@@ -118,31 +115,6 @@ export const requestWithdrawal = (amount, payment_method_id, password) =>
 export const generateReferralCode = () => api.post('/referral/generate-code');
 export const getReferralStats = () => api.get('/referral/stats');
 export const getReferralList = () => api.get('/referral/list');
-
-// Investments
-export const getInvestmentTiers = () => api.get('/invest/tiers');
-export const getPlatformGrowth = (days = 30) => api.get(`/invest/platform-growth?days=${days}`);
-export const createInvestment = (amount, tierId) => api.post('/invest', { amount, tierId });
-export const withdrawInvestment = (id) => api.post(`/invest/${id}/withdraw`);
-export const getInvestmentPortfolio = () => api.get('/invest/portfolio');
-export const getInvestmentStats = () => api.get('/invest/stats');
-export const getInvestmentReturns = (page = 1, limit = 20) =>
-  api.get(`/invest/returns?page=${page}&limit=${limit}`);
-
-// Admin Investments
-export const getAdminInvestmentStats = () => api.get('/admin/investment-stats');
-export const getAdminInvestments = (page = 1, limit = 20, filters = {}) => {
-  const params = new URLSearchParams({ page, limit });
-  if (filters.status) params.append('status', filters.status);
-  if (filters.tier_id) params.append('tier_id', filters.tier_id);
-  if (filters.username) params.append('username', filters.username);
-  return api.get(`/admin/investments?${params}`);
-};
-export const getAdminPlatformMetrics = (days = 90) => api.get(`/admin/platform-metrics?days=${days}`);
-export const updateInvestmentSettings = (settings) => api.put('/admin/investment-settings', { settings });
-export const getAdminInvestmentTiers = () => api.get('/admin/investment-tiers');
-export const updateInvestmentTier = (id, data) => api.put(`/admin/investment-tiers/${id}`, data);
-export const createInvestmentTier = (data) => api.post('/admin/investment-tiers', data);
 
 // User Profile
 export const getUserProfile = () => api.get('/users/me/profile');
@@ -179,16 +151,6 @@ export const getSmmPanel = () => api.get('/admin/smm-queue/panel-config');
 export const saveSmmPanel = (config) =>
   api.put('/admin/smm-queue/panel-config', { config });
 
-// Custom Prediction admin module (manual rig — pick exact result cards).
-// The scheduled Telegram-broadcast Prediction module was removed.
-export const getCustomPredictionRound = (game, cardCountType) =>
-  api.get(`/admin/predictions/custom/round?game=${encodeURIComponent(game)}&type=${cardCountType}`, { silent: true });
-export const lockCustomPrediction = (game, cardCountType, cards) =>
-  api.post('/admin/predictions/custom', { game, cardCountType, cards });
-// Live in-flight bets + per-card payout exposure for the current round.
-export const getCustomPredictionBets = (game, cardCountType) =>
-  api.get(`/admin/predictions/custom/bets?game=${encodeURIComponent(game)}&type=${cardCountType}`, { silent: true });
-
 // Roles & Access (RBAC)
 export const getAdminRoles = () => api.get('/admin/roles');
 export const getAdminRoleModules = () => api.get('/admin/roles/modules');
@@ -211,23 +173,13 @@ export const approveWithdrawal = (id, note) => api.post(`/admin/withdrawals/${id
 export const rejectWithdrawal = (id, note) => api.post(`/admin/withdrawals/${id}/reject`, { note });
 export const completeWithdrawal = (id, note) => api.post(`/admin/withdrawals/${id}/complete`, { note });
 
-// Admin Packages
-export const getAdminPackages = () => api.get('/admin/packages');
-export const createPackage = (data) => api.post('/admin/packages', data);
-export const updatePackage = (id, data) => api.put(`/admin/packages/${id}`, data);
-export const deletePackage = (id) => api.delete(`/admin/packages/${id}`);
-
-// Admin Orders
-export const getAdminOrders = (page = 1, status = '') =>
-  api.get(`/admin/orders?page=${page}${status ? `&status=${status}` : ''}`);
-export const getAdminOrderDetail = (id) => api.get(`/admin/orders/${id}`);
-export const approveOrder = (id, note) => api.post(`/admin/orders/${id}/approve`, { note });
-export const rejectOrder = (id, note) => api.post(`/admin/orders/${id}/reject`, { note });
-export const getAdminPaymentSettings = () => api.get('/admin/payment-settings');
-export const updateAdminPaymentSettings = (settings) => api.put('/admin/payment-settings', settings);
-// Razorpay master switch
-export const getRazorpaySwitch = () => api.get('/admin/payment-settings/razorpay');
-export const setRazorpaySwitch = (enabled) => api.put('/admin/payment-settings/razorpay', { enabled });
+// Admin deposits
+export const approveDeposit = (id, note) => api.post(`/admin/deposits/${id}/approve`, { note });
+export const rejectDeposit = (id, reason) => api.post(`/admin/deposits/${id}/reject`, { reason });
+export const getDepositEvents = (id) => api.get(`/admin/deposits/${id}/events`);
+// Deposit options (min, max, presets) shown on the user deposit screen
+export const getAdminDepositOptions = () => api.get('/admin/payment-settings/deposit');
+export const saveAdminDepositOptions = (data) => api.put('/admin/payment-settings/deposit', data);
 
 // Admin Payment Accounts
 export const getAdminPaymentAccounts = () => api.get('/admin/payment-accounts');
@@ -261,13 +213,42 @@ export const getAdminSupportUnread = () => api.get('/support/admin/unread');
 export const playCoinFlip = (amount, prediction) => api.post('/games/coin-flip', { amount, prediction });
 export const playDiceRoll = (amount, prediction) => api.post('/games/dice-roll', { amount, prediction });
 export const playLuckySpin = (amount) => api.post('/games/lucky-spin', { amount });
+export const playLimbo = (amount, target) => api.post('/games/limbo', { amount, target });
 export const playBalloonPop = (amount, cashoutMultiplier) => api.post('/games/balloon-pop', { amount, cashoutMultiplier });
-export const playDragonTower = (amount, targetFloors) => api.post('/games/dragon-tower', { amount, targetFloors });
-export const playIceField = (amount, difficulty, targetRows) => api.post('/games/ice-field', { amount, difficulty, targetRows });
 export const playArrowRoulette = (amount) => api.post('/games/arrow-roulette', { amount });
 export const playEggHatch = (amount) => api.post('/games/egg-hatch', { amount });
-export const playFuse = (amount, cashoutMultiplier) => api.post('/games/fuse', { amount, cashoutMultiplier });
 // Mutka King (round-based 60s server-authoritative, 4 parallel types 1c..4c)
+// Options Trade: the live price comes over the "options" socket room; trades go over REST.
+export const placeOptionsTrade = ({ direction, amount, duration }) => api.post('/games/options/trade', { direction, amount, duration }, { silent: true });
+export const getMyOptionsTrades = (limit = 30) => api.get(`/games/options/my-trades?limit=${limit}`);
+
+// Sky Jet (crash game) — live round events come over the "crash" socket room.
+export const placeCrashBet = ({ amount, autoCashout, slot }) => api.post('/games/crash/bet', { amount, autoCashout, slot }, { silent: true });
+export const cancelCrashBet = (betId) => api.post('/games/crash/cancel', { betId }, { silent: true });
+export const crashCashout = (betId) => api.post('/games/crash/cashout', { betId }, { silent: true });
+export const getCrashMyBets = (limit = 20) => api.get(`/games/crash/my-bets?limit=${limit}`);
+export const getCrashRound = (roundId) => api.get(`/games/crash/round/${roundId}`);
+
+// Live Casino: Roulette — round events come over the "roulette" socket room.
+export const placeRouletteBets = (roundId, bets) => api.post('/games/roulette/bet', { roundId, bets }, { silent: true });
+export const undoRouletteBet = (roundId, bets) => api.post('/games/roulette/undo', { roundId, bets }, { silent: true });
+export const clearRouletteBets = (roundId) => api.post('/games/roulette/clear', { roundId }, { silent: true });
+export const getRouletteMyRounds = (limit = 30) => api.get(`/games/roulette/my-rounds?limit=${limit}`);
+export const getRouletteRound = (roundId) => api.get(`/games/roulette/round/${roundId}`);
+
+// Live Casino: Jewels slot (each spin drawn and settled by the server)
+export const spinJewels = (amount, free = false) => api.post('/games/jewels/spin', { amount, free });
+export const getJewelsState = () => api.get('/games/jewels/state');
+
+// Live Casino tables share one API shape: /games/<key>/bet | undo | clear | my-rounds | round/:id
+export const liveTableApi = (key) => ({
+  place: (roundId, bets) => api.post(`/games/${key}/bet`, { roundId, bets }, { silent: true }),
+  undo: (roundId, bets) => api.post(`/games/${key}/undo`, { roundId, bets }, { silent: true }),
+  clear: (roundId) => api.post(`/games/${key}/clear`, { roundId }, { silent: true }),
+  myRounds: (limit = 30) => api.get(`/games/${key}/my-rounds?limit=${limit}`),
+  round: (roundId) => api.get(`/games/${key}/round/${roundId}`),
+});
+
 export const getMutkaKingState = () => api.get('/games/mutka-king/state');
 export const placeMutkaKingBet = (bet) => api.post('/games/mutka-king/bet', bet);
 export const getMutkaKingHistory = (page = 1, limit = 20, cardCountType = null) => {
@@ -288,16 +269,6 @@ export const getUnoKingHistory = (page = 1, limit = 20, cardCountType = null) =>
 export const getUnoKingMyBets = (limit = 20, cardCountType = null) => {
   const t = cardCountType ? `&type=${cardCountType}` : '';
   return api.get(`/games/uno-king/my-bets?limit=${limit}${t}`);
-};
-export const getShuffleCardState = () => api.get('/games/shuffle-card/state');
-export const placeShuffleCardBet = (bet) => api.post('/games/shuffle-card/bet', bet);
-export const getShuffleCardHistory = (page = 1, limit = 20, cardCountType = null) => {
-  const t = cardCountType ? `&type=${cardCountType}` : '';
-  return api.get(`/games/shuffle-card/history?page=${page}&limit=${limit}${t}`);
-};
-export const getShuffleCardMyBets = (limit = 20, cardCountType = null) => {
-  const t = cardCountType ? `&type=${cardCountType}` : '';
-  return api.get(`/games/shuffle-card/my-bets?limit=${limit}${t}`);
 };
 export const getGameHistory = (page = 1, limit = 20, game_type = '') =>
   api.get(`/games/history?page=${page}&limit=${limit}${game_type ? `&game_type=${game_type}` : ''}`);
@@ -381,7 +352,8 @@ export const adminGetSiteTrafficDashboard = (range = 'today') => api.get(`/admin
 
 // Bonus module
 export const getBonusStatus = () => api.get('/bonuses/status');
-export const claimBonus = (type) => api.post('/bonuses/claim', { type });
+// type: daily | weekly | monthly | cashback | reload | milestone (ref = wager threshold)
+export const claimBonus = (type, ref) => api.post('/bonuses/claim', ref != null ? { type, ref } : { type });
 
 // Admin user freeze
 export const freezeUser = (id, note) => api.post(`/admin/users/${id}/freeze`, { note });

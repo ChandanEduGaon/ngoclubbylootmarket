@@ -16,7 +16,6 @@ import {
 import usePageTitle from '../../hooks/usePageTitle';
 
 const GAMES = [
-  { id: 'shuffle_card', label: 'Shuffle Card', accent: 'from-amber-400/30 to-amber-700/20', dot: 'bg-amber-400' },
   { id: 'mutka_king',   label: 'Mutka King',   accent: 'from-orange-500/30 to-rose-700/20', dot: 'bg-orange-400' },
   { id: 'uno_king',     label: 'UNO King',     accent: 'from-red-500/30 to-blue-700/20',   dot: 'bg-rose-400' },
 ];

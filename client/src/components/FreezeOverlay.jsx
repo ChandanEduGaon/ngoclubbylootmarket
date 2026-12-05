@@ -1,6 +1,6 @@
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiLock, FiDownload, FiAlertOctagon } from 'react-icons/fi';
+import { FiLock, FiDownload, FiAlertOctagon } from '../icons/fi';
 import useStore from '../store/useStore';
 
 // Fullscreen overlay shown when the current user has `is_frozen = 1`.
@@ -12,7 +12,7 @@ import useStore from '../store/useStore';
 // from inside the freeze, plus on `/login` / `/register` (defensive — auth
 // pages render before user state lands).
 
-const ALLOW_PATHS = ['/wallet', '/checkout', '/login', '/register', '/admin'];
+const ALLOW_PATHS = ['/wallet', '/login', '/register', '/admin'];
 
 function FreezeOverlay() {
   const user = useStore((s) => s.user);

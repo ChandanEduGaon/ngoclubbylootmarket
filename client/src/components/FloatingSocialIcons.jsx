@@ -4,7 +4,7 @@ import {
   FaTelegram, FaInstagram, FaFacebook, FaWhatsapp, FaYoutube,
   FaTwitter, FaDiscord, FaTiktok, FaLinkedin, FaGlobe, FaEnvelope, FaGithub,
 } from 'react-icons/fa';
-import { FiMessageCircle } from 'react-icons/fi';
+import { FiMessageCircle } from '../icons/fi';
 import { getSocialLinks } from '../services/api';
 import SupportChat from './SupportChat';
 
@@ -51,7 +51,7 @@ export default function FloatingSocialIcons() {
     <>
       <div
         ref={constraintsRef}
-        className="fixed top-16 bottom-24 lg:bottom-4 left-0 right-0 max-w-[1400px] mx-auto pointer-events-none z-40"
+        className="floating-social fixed top-16 bottom-24 lg:bottom-4 left-0 right-0 max-w-[1400px] mx-auto pointer-events-none z-40"
       >
         <motion.div
           drag

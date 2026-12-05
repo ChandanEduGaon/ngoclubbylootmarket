@@ -56,48 +56,6 @@ export function MutkaPreview() {
   );
 }
 
-// ── Lottery: Shuffle Card — 3 mini cards shuffle / flip on a tighter cadence
-// to match the live 60-second round vibe.
-export function ShuffleCardPreview() {
-  const [cards, setCards] = useState(() => pickRandom(3));
-  const [faceUp, setFaceUp] = useState(true);
-  useEffect(() => {
-    let flipTimer;
-    const cycle = setInterval(() => {
-      setFaceUp(false);
-      flipTimer = setTimeout(() => {
-        setCards(pickRandom(3));
-        setFaceUp(true);
-      }, 700);
-    }, 5000);
-    return () => { clearInterval(cycle); if (flipTimer) clearTimeout(flipTimer); };
-  }, []);
-  return (
-    <div className="absolute right-2 bottom-2 flex items-end pointer-events-none">
-      {cards.map((id, idx) => {
-        const rot = (idx - 1) * 8;
-        const overlap = idx === 0 ? '' : '-ml-4 sm:-ml-5 md:-ml-6 lg:-ml-[28px]';
-        return (
-          <motion.div
-            key={idx}
-            initial={{ y: 0, rotate: rot, scale: 1 }}
-            animate={{
-              y: [0, -3, 0, 2, 0],
-              rotate: [rot, rot + 4, rot - 2, rot],
-              scale: [1, 1.04, 1],
-            }}
-            transition={{ duration: 3.6 + idx * 0.3, repeat: Infinity, ease: 'easeInOut' }}
-            className={overlap}
-            style={{ willChange: 'transform', zIndex: idx }}
-          >
-            <PlayingCard id={id} faceUp={faceUp} size="xs" delay={idx * 0.1} />
-          </motion.div>
-        );
-      })}
-    </div>
-  );
-}
-
 // ── Lottery: UNO King — 3 fanned UNO mini cards re-deal & flip
 export function UnoPreview() {
   const [cards, setCards] = useState(() => pickRandom(3, 54));
@@ -295,68 +253,6 @@ export function BalloonPopPreview() {
   );
 }
 
-// ── Dragon Tower — floors stacking & cycling
-export function DragonTowerPreview() {
-  return (
-    <div className="absolute right-2 bottom-2 flex flex-col-reverse gap-0.5 items-end pointer-events-none">
-      {[0, 1, 2, 3].map((i) => (
-        <motion.div
-          key={i}
-          initial={{ opacity: 0, x: 8, scaleX: 0.7 }}
-          animate={{
-            opacity: [0, 1, 1, 0],
-            x: [8, 0, 0, -8],
-            scaleX: [0.7, 1, 1, 1],
-          }}
-          transition={{
-            duration: 6.5,
-            repeat: Infinity,
-            delay: i * 0.55,
-            times: [0, 0.18, 0.85, 1],
-            ease: 'easeOut',
-          }}
-          className="h-1.5 rounded-sm"
-          style={{
-            width: `${22 + i * 5}px`,
-            background:
-              i === 3
-                ? 'linear-gradient(90deg, #f59e0b, #ef4444)'
-                : 'linear-gradient(90deg, rgba(245,158,11,0.55), rgba(239,68,68,0.55))',
-            boxShadow: '0 1px 0 rgba(0,0,0,0.3)',
-            willChange: 'transform, opacity',
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-// ── Ice Field — 3×3 tile grid that shimmers
-export function IceFieldPreview() {
-  return (
-    <div className="absolute right-2 bottom-2 grid grid-cols-3 gap-[2px] pointer-events-none">
-      {Array.from({ length: 9 }).map((_, i) => (
-        <motion.div
-          key={i}
-          className="w-2.5 h-2.5 rounded-[2px]"
-          style={{
-            background: 'linear-gradient(135deg, #a5f3fc, #06b6d4 60%, #0e7490)',
-            boxShadow: 'inset 0 0 0 0.5px rgba(255,255,255,0.45)',
-            willChange: 'opacity, transform',
-          }}
-          animate={{ opacity: [0.35, 1, 0.35], y: [0, -1, 0] }}
-          transition={{
-            duration: 4,
-            repeat: Infinity,
-            delay: ((i * 13) % 24) / 8,
-            ease: 'easeInOut',
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 // ── Arrow Roulette — bullseye target with rotating arrow
 export function ArrowRoulettePreview() {
   return (
@@ -428,32 +324,3 @@ export function EggHatchPreview() {
   );
 }
 
-// ── Fuse — wick line with a glowing spark traveling
-export function FusePreview() {
-  return (
-    <div className="absolute right-2 bottom-3 pointer-events-none">
-      <div
-        className="relative h-2 rounded-full"
-        style={{
-          width: '36px',
-          background: 'linear-gradient(90deg, #44403c, #57534e 50%, #44403c)',
-          boxShadow: 'inset 0 -1px 0 rgba(0,0,0,0.4)',
-        }}
-      >
-        <motion.div
-          className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full"
-          style={{
-            background: 'radial-gradient(circle, #fef3c7 0%, #fb923c 50%, #ea580c 80%)',
-            boxShadow: '0 0 6px #fb923c, 0 0 12px rgba(251,146,60,0.7)',
-            willChange: 'transform, left',
-          }}
-          animate={{ left: ['100%', '0%'], scale: [1, 1.2, 1] }}
-          transition={{
-            left: { duration: 5, repeat: Infinity, ease: 'linear' },
-            scale: { duration: 0.8, repeat: Infinity, ease: 'easeInOut' },
-          }}
-        />
-      </div>
-    </div>
-  );
-}

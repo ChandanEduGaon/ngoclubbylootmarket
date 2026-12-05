@@ -1,185 +1,96 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-import { motion } from "framer-motion";
-import { FiArrowLeft } from "react-icons/fi";
-import { GiCartwheel } from "react-icons/gi";
-import { Link } from "react-router-dom";
-import toast from "react-hot-toast";
-import useStore from "../../store/useStore";
-import { useCurrency } from "../../contexts/CurrencyContext";
-import {
-  playLuckySpin,
-  getGameStats,
-} from "../../services/api";
-import { sounds } from "../../utils/sounds";
-import GameResultOverlay from "../../components/GameResultOverlay";
-import usePageTitle from "../../hooks/usePageTitle";
-import GameHistory from "../../components/GameHistory";
-import GameCrossPromo from '../../components/GameCrossPromo';
-import GameLiveFeed from '../../components/GameLiveFeed';
-import BetStepper from '../../components/BetStepper';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { GiCartwheel } from 'react-icons/gi';
+import toast from 'react-hot-toast';
+import useStore from '../../store/useStore';
+import { useCurrency } from '../../contexts/CurrencyContext';
+import { playLuckySpin, getGameStats, getGameHistory } from '../../services/api';
+import GameResultOverlay from '../../components/GameResultOverlay';
+import usePageTitle from '../../hooks/usePageTitle';
+import GameHistory from '../../components/GameHistory';
 import { isDemoMode, demoLuckySpin } from '../../utils/demoGame';
+import { useGameShell } from '../../components/gameShell/useGameShell';
+import { useGameSound } from '../../components/gameShell/useGameSound';
+import { GameTopRow, GameShell, GameHeaderBar } from '../../components/gameShell/GameShell';
+import GameSidebar from '../../components/gameShell/GameSidebar';
+import SplitLayout from '../../components/gameShell/SplitLayout';
+import SpinStage, { spinStageHeight, spinTarget, SEGMENTS, SPIN_SECONDS } from '../../components/spin/SpinStage';
+import SpinControls from '../../components/spin/SpinControls';
 
-const QUICK_AMOUNTS = [5, 10, 50, 100, 500, 1000];
+// Layout follows the shared game-page structure (see CLAUDE.md).
+// This page owns game state and the API call; every child is display / input only.
 
-const SEGMENTS = [
-  { label: "0x", multiplier: 0, color: "#374151", textColor: "#9CA3AF" },
-  { label: "0.5x", multiplier: 0.5, color: "#4B5563", textColor: "#D1D5DB" },
-  { label: "1x", multiplier: 1, color: "#6D28D9", textColor: "#E9D5FF" },
-  { label: "1.5x", multiplier: 1.5, color: "#7C3AED", textColor: "#F3E8FF" },
-  { label: "2x", multiplier: 2, color: "#2563EB", textColor: "#BFDBFE" },
-  { label: "3x", multiplier: 3, color: "#0891B2", textColor: "#A5F3FC" },
-  { label: "5x", multiplier: 5, color: "#059669", textColor: "#A7F3D0" },
-  { label: "10x", multiplier: 10, color: "#D97706", textColor: "#FDE68A" },
-];
-
-const SEGMENT_ANGLE = 360 / SEGMENTS.length; // 45 degrees each
-
-function SpinWheel({ rotation, spinning }) {
-  const canvasRef = useRef(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    const size = 240;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = size * dpr;
-    canvas.height = size * dpr;
-    canvas.style.width = size + "px";
-    canvas.style.height = size + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const center = size / 2;
-    const radius = center - 4;
-
-    ctx.clearRect(0, 0, size, size);
-
-    // Draw segments
-    SEGMENTS.forEach((seg, i) => {
-      const startAngle = (i * SEGMENT_ANGLE - 90) * (Math.PI / 180);
-      const endAngle = ((i + 1) * SEGMENT_ANGLE - 90) * (Math.PI / 180);
-
-      // Segment fill
-      ctx.beginPath();
-      ctx.moveTo(center, center);
-      ctx.arc(center, center, radius, startAngle, endAngle);
-      ctx.closePath();
-      ctx.fillStyle = seg.color;
-      ctx.fill();
-
-      // Segment border
-      ctx.strokeStyle = "rgba(255,255,255,0.15)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Label text
-      ctx.save();
-      ctx.translate(center, center);
-      const midAngle = (startAngle + endAngle) / 2;
-      ctx.rotate(midAngle);
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = seg.textColor;
-      ctx.font = `bold ${seg.multiplier >= 5 ? 16 : 14}px system-ui, sans-serif`;
-      ctx.fillText(seg.label, radius * 0.65, 0);
-      ctx.restore();
-    });
-
-    // Center circle
-    ctx.beginPath();
-    ctx.arc(center, center, 22, 0, Math.PI * 2);
-    ctx.fillStyle = "#1F2937";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.2)";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Center dot
-    ctx.beginPath();
-    ctx.arc(center, center, 6, 0, Math.PI * 2);
-    ctx.fillStyle = "#A78BFA";
-    ctx.fill();
-  }, []);
-
-  return (
-    <div className="relative flex items-center justify-center">
-      {/* Pointer at top */}
-      <div className="absolute -top-2 z-10 flex flex-col items-center">
-        <div className="w-0 h-0 border-l-[10px] border-r-[10px] border-t-[18px] border-l-transparent border-r-transparent border-t-purple-400 drop-shadow-lg" />
-      </div>
-
-      {/* Outer glow ring */}
-      <div
-        className={`absolute w-[260px] h-[260px] rounded-full transition-all duration-300 ${
-          spinning
-            ? "shadow-[0_0_40px_rgba(139,92,246,0.4)]"
-            : "shadow-[0_0_15px_rgba(139,92,246,0.15)]"
-        }`}
-      />
-
-      {/* Spinning wheel */}
-      <motion.div
-        animate={{ rotate: rotation }}
-        transition={
-          spinning
-            ? {
-                duration: 4,
-                ease: [0.15, 0.85, 0.25, 1],
-              }
-            : { duration: 0 }
-        }
-        className="w-[240px] h-[240px]"
-      >
-        <canvas
-          ref={canvasRef}
-          width={240}
-          height={240}
-          className="w-full h-full rounded-full border-2 border-white/10"
-        />
-      </motion.div>
-    </div>
-  );
-}
+const MIN_BET = 5;
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function LuckySpin() {
   usePageTitle('Lucky Spin');
 
   const { user, checkAuth } = useStore();
   const { formatCurrency } = useCurrency();
-  const [amount, setAmount] = useState("");
+  const isDemo = isDemoMode(user);
+
+  const shell = useGameShell({ slug: 'lucky-spin', title: 'Lucky Spin', shareText: 'Spin the wheel and win up to 10x!' });
+  // sound: one click on every control in the game container (ZzFX), with a mute toggle
+  const { muted, toggleMute, play } = useGameSound({ storageKey: 'spin_muted', containerRef: shell.shellRef });
+
+  const [rulesOpen, setRulesOpen] = useState(false);
+
+  const [amount, setAmount] = useState('');
   const [spinning, setSpinning] = useState(false);
+  const [rotation, setRotation] = useState(0);
+  const rotationRef = useRef(0);
   const [result, setResult] = useState(null);
   const [showResult, setShowResult] = useState(false);
-  const [rotation, setRotation] = useState(0);
   const [stats, setStats] = useState(null);
   const [historyKey, setHistoryKey] = useState(0);
 
-  useEffect(() => {
-    loadData();
-  }, [user]);
+  const [session, setSession] = useState([]);       // this session's spins, newest first
+  const [savedRounds, setSavedRounds] = useState([]);
+  const netRef = useRef(0);
 
-  const loadData = async () => {
+  // auto-spin
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoRounds, setAutoRounds] = useState(10);
+  const [stopProfit, setStopProfit] = useState('');
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [autoLeft, setAutoLeft] = useState(0);
+  const auto = useRef({ running: false, left: 0 });
+
+  useEffect(() => () => { auto.current.running = false; }, []);
+
+  const loadData = useCallback(async () => {
     if (!user) return;
     try {
       const statsRes = await getGameStats();
-      const spinStats = (statsRes.data.data || []).find(
-        (s) => s.game_type === "lucky_spin",
-      );
-      setStats(spinStats || null);
-    } catch (err) {
-      // Silently fail
+      setStats((statsRes.data.data || []).find(s => s.game_type === 'lucky_spin') || null);
+    } catch {
+      // stats are optional
     }
-  };
+  }, [user]);
 
-  const handleSpin = async () => {
+  useEffect(() => { loadData(); }, [loadData]);
+
+  // seed the history from saved spins
+  useEffect(() => {
+    if (!user) return undefined;
+    let cancelled = false;
+    getGameHistory(1, 30, 'lucky_spin')
+      .then(res => {
+        if (cancelled) return;
+        const bets = res.data.data?.bets || [];
+        setSavedRounds(bets.map(b => ({ id: b.id, label: b.result || '0x', win: !!b.is_win })));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user, historyKey]);
+
+  // One spin. Returns true when it completed so auto-spin knows whether to continue.
+  const playRound = async () => {
     const betAmount = parseFloat(amount);
-    if (!betAmount || betAmount < 5) {
-      toast.error(`Minimum bet is ${formatCurrency(5)}`);
-      return;
-    }
+    if (!betAmount || betAmount < MIN_BET) { toast.error(`Minimum bet is ${formatCurrency(MIN_BET)}`); return false; }
 
     setSpinning(true);
     setResult(null);
-    sounds.click();
 
     try {
       const res = isDemoMode(user)
@@ -187,274 +98,181 @@ function LuckySpin() {
         : await playLuckySpin(betAmount);
       const data = res.data.data;
 
-      // Calculate target rotation:
-      // The pointer is at top (0 degrees). Segment i starts at i*45 degrees.
-      // To land on segmentIndex, we rotate so that segment's center aligns with top.
-      const segmentCenter =
-        data.segmentIndex * SEGMENT_ANGLE + SEGMENT_ANGLE / 2;
-      // We need to rotate clockwise, and the pointer is at top, so target = 360 - segmentCenter
-      const targetAngle = 360 - segmentCenter;
-      // Add multiple full rotations for dramatic effect + random offset within segment
-      const jitter = (Math.random() - 0.5) * (SEGMENT_ANGLE * 0.6);
-      const fullSpins = 5 + Math.floor(Math.random() * 3); // 5-7 full rotations
-      const finalRotation =
-        rotation +
-        fullSpins * 360 +
-        ((targetAngle + jitter - (rotation % 360) + 360) % 360);
+      // The server picked the segment; the wheel only shows it.
+      const next = spinTarget(rotationRef.current, data.segmentIndex);
+      rotationRef.current = next;
+      setRotation(next);
+      await sleep(SPIN_SECONDS * 1000 + 200);
 
-      const deltaRotation = finalRotation - rotation;
-      setRotation(finalRotation);
-      sounds.spinSync(deltaRotation, 4);
-
-      // Wait for wheel animation to finish
-      await new Promise((r) => setTimeout(r, 4200));
-
+      const delta = data.isWin ? (parseFloat(data.winAmount) || 0) - betAmount : -betAmount;
+      netRef.current += delta;
+      setSession(s => [{ id: `s${Date.now()}`, label: data.result || '0x', win: !!data.isWin }, ...s].slice(0, 30));
       setResult(data);
-      setShowResult(true);
+      setShowResult(!auto.current.running);
 
       if (!data.isDemo) {
         checkAuth();
         loadData();
         setHistoryKey(k => k + 1);
       }
+      return true;
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to play");
+      toast.error(error.response?.data?.message || 'Failed to play');
+      return false;
     } finally {
       setSpinning(false);
     }
   };
 
+  const startAuto = async () => {
+    const rounds = autoRounds || Infinity;
+    auto.current = { running: true, left: rounds };
+    setAutoRunning(true);
+    setAutoLeft(autoRounds);
+    const stopAt = parseFloat(stopProfit) || 0;
+    const startNet = netRef.current;
+
+    while (auto.current.running) {
+      const ok = await playRound();
+      if (!ok || !auto.current.running) break;
+      auto.current.left -= 1;
+      setAutoLeft(Number.isFinite(auto.current.left) ? auto.current.left : 0);
+      if (auto.current.left <= 0) break;
+      if (stopAt > 0 && netRef.current - startNet >= stopAt) { toast.success('Profit target reached'); break; }
+      await sleep(900);
+    }
+    auto.current.running = false;
+    setAutoRunning(false);
+  };
+
+  const stopAuto = () => { auto.current.running = false; };
+
+  // One tap spins at the current bet (or starts auto-spin when Auto is on).
+  const onSpin = () => {
+    if (spinning || autoRunning) return;
+    if (autoEnabled) startAuto();
+    else playRound();
+  };
+
   const closeResult = useCallback(() => setShowResult(false), []);
 
-  const winRate = stats
-    ? ((stats.wins / stats.total_bets) * 100).toFixed(1)
-    : "0.0";
-  const netProfit = stats
-    ? (parseFloat(stats.total_won) - parseFloat(stats.total_wagered)).toFixed(2)
-    : "0.00";
+  const winRate = stats && stats.total_bets ? ((stats.wins / stats.total_bets) * 100).toFixed(1) : '0.0';
+  const netProfit = stats ? (parseFloat(stats.total_won) - parseFloat(stats.total_wagered)).toFixed(2) : '0.00';
+  const stripItems = (isDemo || !user ? session : savedRounds).slice(0, 30);
+
+  const renderHistoryItem = useCallback((bet) => (
+    <div key={bet.id} className="flex items-center justify-between px-3 py-2">
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium text-gray-100 truncate">
+          {formatCurrency(parseFloat(bet.bet_amount))} · landed {bet.result}
+        </p>
+        <p className="text-[11px] text-gray-400 truncate">{new Date(bet.created_at).toLocaleString()}</p>
+      </div>
+      <span className={`text-[13px] font-semibold tabular-nums shrink-0 ${bet.is_win ? 'text-emerald-400' : 'text-rose-400'}`}>
+        {bet.is_win ? `+${formatCurrency(parseFloat(bet.win_amount))}` : `-${formatCurrency(parseFloat(bet.bet_amount))}`}
+      </span>
+    </div>
+  ), [formatCurrency]);
+
+  // Round pill: the segment landed, text green on a win / red on a loss (no dot, no border).
+  const renderPill = (it, i) => (
+    <span
+      key={it.id ?? i}
+      title={`Landed ${it.label} - ${it.win ? 'win' : 'loss'}`}
+      className={`relative shrink-0 rounded-full bg-dark-400 font-bold tabular-nums ${i === 0 ? 'px-3 py-1 text-[13px]' : 'px-2.5 py-0.5 text-xs'} ${it.win ? 'text-emerald-400' : 'text-red-400'}`}
+    >
+      {it.label}
+    </span>
+  );
 
   return (
-    <div className="mx-auto">
-      <GameResultOverlay
-        result={result}
-        show={showResult && !spinning}
-        onClose={closeResult}
-        title="spin"
-      />
+    <div className="space-y-3 pb-4">
+      <GameTopRow mode={isDemo ? 'DEMO' : 'LIVE'} shell={shell} />
 
-      <Link
-        to="/games"
-        className="inline-flex items-center gap-2 text-gray-400 hover:text-white mb-4 transition-colors"
-      >
-        <FiArrowLeft className="w-4 h-4" />
-        <span className="text-sm">Back to Games</span>
-      </Link>
+      <GameShell shell={shell} Icon={GiCartwheel} title="Lucky Spin" scroll>
+        {/* popup lives inside the container so it still shows in full screen; anchors to the stage */}
+        <GameResultOverlay
+          result={result}
+          show={showResult && !spinning && !autoRunning}
+          onClose={closeResult}
+          title="spin"
+        />
 
-      <div className="grid grid-cols-1 md:grid-cols-[2fr_3fr] gap-4">
-        {/* Sidebar: Stats + History (left on md+, below on mobile) */}
-        <div className="md:order-1 order-2 space-y-4">
-          {stats && (
-            <div className="grid grid-cols-3 md:grid-cols-1 gap-3">
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Total Spins</p>
-                <p className="text-sm font-bold text-white">{stats.total_bets}</p>
-              </div>
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Win Rate</p>
-                <p className="text-sm font-bold text-white">{winRate}%</p>
-              </div>
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Net Profit</p>
-                <p
-                  className={`text-sm font-bold ${parseFloat(netProfit) >= 0 ? "text-accent" : "text-red-400"}`}
-                >
-                  {parseFloat(netProfit) >= 0 ? "+" : ""}
-                  {formatCurrency(netProfit)}
-                </p>
-              </div>
+        <div className="relative">
+          <GameHeaderBar
+            Icon={GiCartwheel}
+            title="Lucky Spin"
+            payouts={SEGMENTS.map(s => ({ label: s.label, color: s.color }))}
+            muted={muted}
+            onToggleMute={toggleMute}
+            onRules={() => setRulesOpen(o => !o)}
+            balance={user?.balance}
+            balanceTo="/wallet"
+          />
+          {rulesOpen && (
+            <div className="absolute right-2 top-full mt-2 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-xl bg-dark-400 border border-white/10 shadow-2xl p-3 text-xs text-gray-300 space-y-1.5">
+              <p className="text-white font-bold text-sm">How to play</p>
+              <p>1. Set your bet (minimum {formatCurrency(MIN_BET)}).</p>
+              <p>2. Tap <b>Spin</b> (or the wheel itself).</p>
+              <p>3. The segment under the pointer sets your win: from 0x up to <b className="text-emerald-400">10x</b> your bet.</p>
+              <p>4. <b>Auto-spin</b>: turn it on, choose the rounds, then press <b>Start Auto</b>. An optional profit stop ends it early.</p>
+              <p>5. Every result is decided by the server; the wheel only shows it.</p>
+              <p className="text-gray-500">DEMO mode is practice play when your balance is empty.</p>
+              <button type="button" onClick={() => setRulesOpen(false)} className="mt-1 text-accent-300 font-semibold">Got it</button>
             </div>
           )}
-
-          <GameHistory
-            gameType="lucky_spin"
-            title="Recent Spins"
-            refreshKey={historyKey}
-            renderItem={(bet) => (
-              <div
-                key={bet.id}
-                className="flex items-center justify-between px-4 py-3"
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${
-                      bet.is_win
-                        ? "bg-accent/20 text-accent"
-                        : "bg-red-500/20 text-red-400"
-                    }`}
-                  >
-                    {bet.result}
-                  </div>
-                  <div>
-                    <p className="text-sm text-white">
-                      Bet{" "}
-                      <span className="font-semibold">
-                        {formatCurrency(parseFloat(bet.bet_amount))}
-                      </span>
-                      {bet.is_win && (
-                        <span className="text-accent ml-1">
-                          ({parseFloat(bet.multiplier)}x)
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-gray-500">
-                      {new Date(bet.created_at).toLocaleString()}
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={`text-sm font-bold ${bet.is_win ? "text-accent" : "text-red-400"}`}
-                >
-                  {bet.is_win
-                    ? `+${formatCurrency(parseFloat(bet.win_amount))}`
-                    : `-${formatCurrency(parseFloat(bet.bet_amount))}`}
-                </span>
-              </div>
-            )}
-          />
         </div>
 
-        {/* Game (right on md+, top on mobile) */}
-        <div className="md:order-2 order-1">
-      <div className="rounded-xl p-6 relative">
-        <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-white flex items-center justify-center gap-3">
-            <GiCartwheel className="w-7 h-7 text-purple-400" />
-            Lucky Spin
-          </h1>
-          <p className="text-gray-400 text-sm mt-1">
-            Spin the wheel and win up to 10x your bet
-          </p>
-        </div>
-
-        <GameLiveFeed />
-
-        {/* Wheel */}
-        <div className="flex justify-center mb-8 py-4">
-          <SpinWheel rotation={rotation} spinning={spinning} />
-        </div>
-
-        {/* Multiplier Legend */}
-        <div className="flex flex-wrap justify-center gap-2 mb-5">
-          {SEGMENTS.map((seg) => (
-            <div
-              key={seg.label}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs"
-              style={{ backgroundColor: seg.color + "33" }}
-            >
-              <div
-                className="w-2 h-2 rounded-full"
-                style={{ backgroundColor: seg.color }}
-              />
-              <span className="text-gray-300 font-medium">{seg.label}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Bet Amount */}
-        <div className="mb-4 hidden md:block">
-          <label className="text-sm text-gray-400 mb-2 block">
-            Bet Amount
-          </label>
-          <input
-            type="number"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder={`Min ${formatCurrency(5)}...`}
-            disabled={spinning}
-            className="w-full px-4 py-3 rounded-lg bg-dark-700/60 border border-white/10 text-white placeholder-gray-500 focus:outline-none focus:border-purple-500/50 transition-colors"
-          />
-          <div className="flex flex-wrap gap-2 mt-2">
-            {QUICK_AMOUNTS.map((qa) => (
-              <button
-                key={qa}
-                onClick={() => {
-                  if (!spinning) {
-                    setAmount(String(qa));
-                    sounds.tap();
-                  }
-                }}
-                disabled={spinning}
-                className="px-3 py-1.5 rounded-lg bg-dark-700/60 border border-white/10 text-gray-400 text-xs hover:text-white hover:border-white/20 transition-colors"
-              >
-                {formatCurrency(qa)}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                if (!spinning && user?.balance) {
-                  setAmount(String(Math.floor(user.balance)));
-                  sounds.tap();
-                }
-              }}
-              disabled={spinning}
-              className="px-3 py-1.5 rounded-lg bg-dark-700/60 border border-white/10 text-gray-400 text-xs hover:text-white hover:border-white/20 transition-colors"
-            >
-              MAX
-            </button>
-          </div>
-        </div>
-
-        {/* Spin Button */}
-            <div className="fixed bottom-0 left-0 right-0 z-30 p-3 pb-4 bg-dark-500/95 backdrop-blur-sm border-t border-white/5 md:static md:p-0 md:bg-transparent md:backdrop-blur-none md:border-0">
-          <div className="md:hidden">
-            <BetStepper amount={amount} setAmount={setAmount} disabled={spinning} />
-          </div>
-          <div className="flex gap-2 mb-2 md:hidden">
-            {QUICK_AMOUNTS.map(qa => (
-              <button
-                key={qa}
-                onClick={() => { if (!spinning) { setAmount(String(qa)); sounds.tap(); } }}
-                disabled={spinning}
-                className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-colors ${amount === String(qa) ? 'bg-accent/20 border-accent/40 text-accent' : 'bg-dark-700/60 border-white/10 text-gray-400 hover:text-white'}`}
-              >
-                {qa}
-              </button>
-            ))}
-            <button
-              onClick={() => { if (!spinning && user?.balance) { setAmount(String(Math.floor(user.balance))); sounds.tap(); } }}
-              disabled={spinning}
-              className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-colors ${user?.balance && amount === String(Math.floor(user.balance)) ? 'bg-accent/20 border-accent/40 text-accent' : 'bg-dark-700/60 border-white/10 text-gray-400 hover:text-white'}`}
-            >
-              MAX
-            </button>
-          </div>
-          <motion.button
-            whileHover={!spinning ? { scale: 1.02 } : {}}
-            whileTap={!spinning ? { scale: 0.98 } : {}}
-            onClick={handleSpin}
-            disabled={spinning || !amount}
-            className={`w-full py-4 rounded-xl font-bold text-lg transition-all ${
-              spinning || !amount
-                ? "bg-dark-700/60 border border-white/10 text-gray-500 cursor-not-allowed"
-                : "btn-premium"
-            }`}
-          >
-            {spinning ? (
-              <span className="flex items-center justify-center gap-2">
-                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Spinning...
-              </span>
-            ) : (
-              "Spin the Wheel"
-            )}
-          </motion.button>
-        </div>
-      </div>
-        </div>
-      </div>
-      <GameCrossPromo currentGame="lucky-spin" />
-            <div className="h-36 md:hidden"></div>
-
+        <SplitLayout
+          shell={shell}
+          getFull={spinStageHeight}
+          stage={(shrink) => (
+            <SpinStage
+              large={shell.isFullscreen}
+              shrink={shrink}
+              rotation={rotation}
+              spinning={spinning}
+              onSpin={onSpin}
+              canSpin={!spinning && !autoRunning}
+              onSegmentTick={() => play('wheelTick')}
+            />
+          )}
+          controls={
+            <SpinControls
+              amount={amount}
+              setAmount={setAmount}
+              balance={user?.balance}
+              busy={spinning || autoRunning}
+              onSpin={onSpin}
+              onStopAuto={stopAuto}
+              autoEnabled={autoEnabled}
+              setAutoEnabled={setAutoEnabled}
+              autoRounds={autoRounds}
+              setAutoRounds={setAutoRounds}
+              stopProfit={stopProfit}
+              setStopProfit={setStopProfit}
+              autoRunning={autoRunning}
+              autoLeft={autoLeft}
+            />
+          }
+          historyItems={stripItems}
+          renderPill={renderPill}
+          activity={
+            <GameSidebar
+              formatCurrency={formatCurrency}
+              roundStatus={spinning ? 'Spinning' : 'Ready'}
+              roundStatusBusy={spinning}
+              myCount={stats?.total_bets ?? 0}
+              myCountLabel="spins"
+              myStats={stats ? [
+                { label: 'Win rate', value: `${winRate}%` },
+                { label: 'Net', value: `${parseFloat(netProfit) >= 0 ? '+' : ''}${formatCurrency(netProfit)}`, tone: parseFloat(netProfit) >= 0 ? 'text-emerald-400' : 'text-rose-400' },
+              ] : []}
+              myContent={<GameHistory gameType="lucky_spin" title="Recent Spins" refreshKey={historyKey} renderItem={renderHistoryItem} />}
+            />
+          }
+        />
+      </GameShell>
     </div>
   );
 }

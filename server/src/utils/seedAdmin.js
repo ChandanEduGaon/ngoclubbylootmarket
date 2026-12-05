@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const db = require('../config/database');
+const { nextAccountId } = require('./accountId');
 
 // Creates the first admin only when the database has none.
 // Production: requires ADMIN_EMAIL + ADMIN_PASSWORD in the env (no default
@@ -30,9 +31,9 @@ const seedAdmin = async () => {
     const superRoleId = superRole.length ? superRole[0].id : null;
 
     await db.pool.query(
-      `INSERT INTO users (username, email, password_hash, balance, is_admin, admin_role_id)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      ['admin', email, passwordHash, 0, true, superRoleId]
+      `INSERT INTO users (account_id, username, email, password_hash, balance, is_admin, admin_role_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [await nextAccountId(), 'admin', email, passwordHash, 0, true, superRoleId]
     );
 
     console.log(`Admin user created: ${email}`);

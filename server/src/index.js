@@ -24,6 +24,8 @@ const ensureRbacSchema = require('./utils/ensureRbacSchema');
 const ensureTokenVersionSchema = require('./utils/ensureTokenVersionSchema');
 const ensureThirdPartySchema = require('./utils/ensureThirdPartySchema');
 const ensureMediaSchema = require('./utils/ensureMediaSchema');
+const ensureDepositSchema = require('./utils/ensureDepositSchema');
+const ensureBonusSchema = require('./utils/ensureBonusSchema');
 const seedAdmin = require('./utils/seedAdmin');
 const seedDemo = require('./utils/seedDemo');
 const authRoutes = require('./routes/auth');
@@ -37,18 +39,20 @@ const CronService = require('./services/cronService');
 const TicketService = require('./services/ticketService');
 const SupportService = require('./services/supportService');
 const ReferralService = require('./services/referralService');
-const InvestService = require('./services/investService');
 const ActivityService = require('./services/activityService');
 const GameService = require('./services/gameService');
-const ShuffleCardService = require('./services/shuffleCardService');
 const MutkaKingService = require('./services/mutkaKingService');
 const UnoKingService = require('./services/unoKingService');
-const PredictionService = require('./services/predictionService');
+const CrashService = require('./services/crashService');
+const OptionsService = require('./services/optionsService');
+const RouletteService = require('./services/rouletteService');
+const BigSixService = require('./services/bigsixService');
+const JewelsService = require('./services/jewelsService');
 const NotificationService = require('./services/notificationService');
 const BonusService = require('./services/bonusService');
+const DepositService = require('./services/depositService');
 const referralRoutes = require('./routes/referral');
 const bonusRoutes = require('./routes/bonuses');
-const investRoutes = require('./routes/invest');
 const gameRoutes = require('./routes/games');
 const notificationRoutes = require('./routes/notifications');
 const TrackingService = require('./services/trackingService');
@@ -57,7 +61,6 @@ const SmmQueueService = require('./services/smmQueueService');
 const TelegramDashService = require('./services/telegramDashService');
 const trackingRoutes = require('./routes/tracking');
 const telegramRoutes = require('./routes/telegram');
-const paymentsCallbackRoutes = require('./routes/payments');
 const prerenderMiddleware = require('./middleware/prerender');
 
 const app = express();
@@ -105,23 +108,20 @@ const cronService = new CronService(io, ticketService);
 const telegramDashService = new TelegramDashService();
 const supportService = new SupportService(io, telegramDashService);
 const referralService = new ReferralService();
-const investService = new InvestService(io);
 const activityService = new ActivityService(io);
 const gameService = new GameService(io);
-const shuffleCardService = new ShuffleCardService(io);
 const mutkaKingService = new MutkaKingService(io);
 const unoKingService = new UnoKingService(io);
-const predictionService = new PredictionService();
-// Two-way wire so scheduled predictions can pre-roll the next real round of
-// each picked (game, card-count): predictionService asks the game for its
-// current round, and the game asks predictionService whether cards were
-// pre-rolled when it completes.
-shuffleCardService.setPredictionService(predictionService);
-mutkaKingService.setPredictionService(predictionService);
-unoKingService.setPredictionService(predictionService);
-predictionService.setGameServices({ shuffleCardService, mutkaKingService, unoKingService });
+const crashService = new CrashService(io);
+const optionsService = new OptionsService(io);
+const rouletteService = new RouletteService(io);
+const bigsixService = new BigSixService(io);
+const jewelsService = new JewelsService(io);
+// Live Casino tables: socket room / REST path → service
+const LIVE_TABLES = { roulette: rouletteService, bigsix: bigsixService };
 const notificationService = new NotificationService(io);
 const bonusService = new BonusService();
+const depositService = new DepositService(io);
 const trackingService = new TrackingService(io);
 const smmPanelService = new SmmPanelService();
 const smmQueueService = new SmmQueueService();
@@ -131,36 +131,35 @@ lotteryService.setTicketService(ticketService);
 lotteryService.setCronService(cronService);
 lotteryService.setReferralService(referralService);
 ticketService.setReferralService(referralService);
-cronService.setInvestService(investService);
 cronService.setTrackingService(trackingService);
 // SMM order queue — every Telegram post enqueues a row instead of calling
 // the panel synchronously. The worker pulls rows one at a time with a
 // 10–20 s gap so cheap panels don't get burst-throttled.
 smmQueueService.setSmmPanelService(smmPanelService);
-predictionService.setSmmQueueService(smmQueueService);
 smmQueueService.start();
-// Cron handlers (one per slot) read schedule config and dispatch to
-// predictionService.runScheduledSlot.
-cronService.setPredictionService(predictionService);
 
 app.set('ticketService', ticketService);
 app.set('lotteryService', lotteryService);
 app.set('cronService', cronService);
 app.set('supportService', supportService);
 app.set('referralService', referralService);
-app.set('investService', investService);
 app.set('activityService', activityService);
 app.set('gameService', gameService);
-app.set('shuffleCardService', shuffleCardService);
 app.set('mutkaKingService', mutkaKingService);
 app.set('unoKingService', unoKingService);
-app.set('predictionService', predictionService);
+app.set('crashService', crashService);
+app.set('optionsService', optionsService);
+app.set('rouletteService', rouletteService);
+app.set('bigsixService', bigsixService);
+app.set('jewelsService', jewelsService);
 app.set('notificationService', notificationService);
 app.set('bonusService', bonusService);
 app.set('trackingService', trackingService);
 app.set('smmPanelService', smmPanelService);
 app.set('smmQueueService', smmQueueService);
 app.set('telegramDashService', telegramDashService);
+app.set('depositService', depositService);
+depositService.setDeps({ referralService, bonusService, notificationService, telegramDashService });
 app.set('io', io);
 
 // Socket authentication middleware
@@ -187,14 +186,6 @@ io.on('connection', (socket) => {
     socket.emit('draw:status', draw);
   });
 
-  // Send current Shuffle Card round state on connect — one event per active
-  // card_count_type so the client can hydrate all 4 parallel rounds at once.
-  const shuffleStates = shuffleCardService.getAllRoundStates();
-  for (const t of Object.keys(shuffleStates)) {
-    const s = shuffleStates[t];
-    if (s) socket.emit('shuffle:round:state', s);
-  }
-
   // Send current Mutka King round state per type on connect
   const mutkaStates = mutkaKingService.getAllRoundStates();
   for (const t of Object.keys(mutkaStates)) {
@@ -208,6 +199,38 @@ io.on('connection', (socket) => {
     const s = unoStates[t];
     if (s) socket.emit('uno:round:state', s);
   }
+
+  // Sky Jet (crash game): only clients on the game page join the room, so
+  // round events and bet-list snapshots never go to everyone else.
+  socket.on('crash:join', () => {
+    socket.join('crash');
+    socket.emit('crash:state', crashService.getState(socket.userId || null));
+  });
+
+  socket.on('crash:leave', () => {
+    socket.leave('crash');
+  });
+
+  // Options Trade: the live price feed goes only to clients on the page.
+  socket.on('options:join', () => {
+    socket.join('options');
+    socket.emit('options:state', optionsService.getState(socket.userId || null));
+  });
+
+  // Live Casino tables: round events + table snapshots go only to clients on the game page.
+  for (const [key, svc] of Object.entries(LIVE_TABLES)) {
+    socket.on(`${key}:join`, () => {
+      socket.join(key);
+      socket.emit(`${key}:state`, svc.getState(socket.userId || null));
+    });
+    socket.on(`${key}:leave`, () => {
+      socket.leave(key);
+    });
+  }
+
+  socket.on('options:leave', () => {
+    socket.leave('options');
+  });
 
   // Join number room for live updates
   socket.on('number:subscribe', (number) => {
@@ -267,9 +290,6 @@ app.use(cors({
   credentials: true
 }));
 app.use(morgan('dev'));
-// Mentra deposit-bridge callback is HMAC-verified over the RAW body, so mount it with
-// express.raw BEFORE the global express.json would consume the stream.
-app.use('/api/payments', express.raw({ type: '*/*' }), paymentsCallbackRoutes);
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -295,6 +315,18 @@ const gameLimiter = rateLimit({
   message: { success: false, message: 'Too many requests. Slow down.' },
   standardHeaders: true,
   legacyHeaders: false,
+  // Live table chips are many small requests per round: they have their own limiter below.
+  skip: (req) => req.path.startsWith('/roulette/') || req.path.startsWith('/bigsix/'),
+});
+
+// Live tables (roulette, Big Six): chips are batched by the client (one request per burst of taps),
+// but a busy player still sends several per round.
+const liveTableLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 180,
+  message: { success: false, message: 'Too many requests. Slow down.' },
+  standardHeaders: true,
+  legacyHeaders: false,
 });
 
 const apiLimiter = rateLimit({
@@ -313,7 +345,26 @@ app.use('/api/wallet', apiLimiter, walletRoutes);
 app.use('/api/users', apiLimiter, usersRoutes);
 app.use('/api/support', apiLimiter, supportRoutes);
 app.use('/api/referral', apiLimiter, referralRoutes);
-app.use('/api/invest', apiLimiter, investRoutes);
+// Sky Jet fairness lookup is public (anyone can verify a finished round);
+// registered before the auth-protected games router so it matches first.
+app.get('/api/games/crash/round/:id', gameLimiter, async (req, res) => {
+  try {
+    res.json({ success: true, data: await crashService.getRound(parseInt(req.params.id, 10)) });
+  } catch (error) {
+    res.status(404).json({ success: false, message: error.message });
+  }
+});
+// Live Casino fairness lookups are public too.
+for (const [key, svc] of Object.entries(LIVE_TABLES)) {
+  app.get(`/api/games/${key}/round/:id`, gameLimiter, async (req, res) => {
+    try {
+      res.json({ success: true, data: await svc.getRound(parseInt(req.params.id, 10)) });
+    } catch (error) {
+      res.status(404).json({ success: false, message: error.message });
+    }
+  });
+  app.use(`/api/games/${key}`, liveTableLimiter);
+}
 app.use('/api/games', gameLimiter, gameRoutes);
 app.use('/api/notifications', apiLimiter, notificationRoutes);
 app.use('/api/bonuses', apiLimiter, bonusRoutes);
@@ -369,6 +420,12 @@ const startServer = async () => {
     // Ensure media library table
     await ensureMediaSchema();
 
+    // Ensure manual deposit schema (audit table, idempotency key, default amount options)
+    await ensureDepositSchema();
+
+    // Bonus types (cashback, reload, milestones): enum values, ref column, default settings
+    await ensureBonusSchema();
+
     // Seed admin user if not exists
     await seedAdmin();
 
@@ -381,14 +438,22 @@ const startServer = async () => {
     // Start live activity feed
     await activityService.start();
 
-    // Start Shuffle Card 60-second round loop
-    await shuffleCardService.start();
-
     // Start Mutka King 60-second round loop
     await mutkaKingService.start();
 
     // Start UNO King 60-second round loop
     await unoKingService.start();
+
+    // Start Sky Jet crash rounds (never throws; logs and stays off if the
+    // migration hasn't been applied yet)
+    await crashService.start();
+
+    // Start the Options Trade price feed (never throws; stays off without migration 074)
+    await optionsService.start();
+
+    // Start the Live Casino tables (never throw; each retries until its migration (076 / 077) exists)
+    await rouletteService.start();
+    await bigsixService.start();
 
     // Check if there's an active draw, if not create one (for dev/testing)
     const currentDraw = await cronService.getCurrentDraw();

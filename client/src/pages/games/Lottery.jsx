@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useGameSound } from "../../components/gameShell/useGameSound";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   FiSearch,
@@ -10,8 +11,8 @@ import {
   FiChevronRight,
   FiLoader,
   FiArrowLeft,
-} from "react-icons/fi";
-import { GiTwoCoins, GiTrophy, GiPodium } from "react-icons/gi";
+} from "../../icons/fi";
+import { GiTwoCoins, GiTrophy } from "react-icons/gi";
 import { Link } from "react-router-dom";
 import LootCard from "../../components/LootCard";
 import {
@@ -19,7 +20,6 @@ import {
   getCurrentDraw,
   getUpcomingSession,
   getPrizePool,
-  getRecentWinners,
   getMyNumbers,
   getMyVotes,
   cashOutTicket,
@@ -33,7 +33,6 @@ import socketService from "../../services/socket";
 import useStore from "../../store/useStore";
 import { useCurrency } from "../../contexts/CurrencyContext";
 import { formatAmount } from "../../utils/formatAmount";
-import { sounds } from "../../utils/sounds";
 import usePageTitle from "../../hooks/usePageTitle";
 
 const TOTAL_DIGITS = 7;
@@ -85,28 +84,15 @@ const itemVariants = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.4 } },
 };
 
-function formatTimeAgo(dateString) {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now - date;
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMs / 3600000);
-  const diffDays = Math.floor(diffMs / 86400000);
-
-  if (diffMins < 1) return 'Just now';
-  if (diffMins < 60) return `${diffMins} min${diffMins > 1 ? 's' : ''} ago`;
-  if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-  if (diffDays === 1) return 'Yesterday';
-  if (diffDays < 7) return `${diffDays} days ago`;
-  return date.toLocaleDateString();
-}
-
 const PRIZE_TIERS = [
   { digits: 7, name: 'Exact Match', percentage: 80, color: 'gold', description: 'All 7 digits match' },
   { digits: 6, name: 'Near Match', percentage: 10, color: 'purple', description: 'First 6 digits match (shared)' },
 ];
 
 function Lottery() {
+  // sound: one click on every control on the lottery page (it has no game container)
+  const soundRootRef = useRef(null);
+  useGameSound({ storageKey: "lottery_muted", containerRef: soundRootRef });
   usePageTitle('7-Digit Lottery');
   const { user } = useStore();
   const { selectedCurrency, formatCurrency } = useCurrency();
@@ -289,10 +275,9 @@ function Lottery() {
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const [drawRes, prizePoolRes, winnersRes] = await Promise.all([
+        const [drawRes, prizePoolRes] = await Promise.all([
           getCurrentDraw(),
           getPrizePool(),
-          getRecentWinners(10),
         ]);
 
         const drawData = drawRes.data.data;
@@ -315,20 +300,10 @@ function Lottery() {
         }
 
         const poolData = prizePoolRes.data.data;
-        const winnersData = winnersRes.data.data || [];
 
         setPrizePool({
           total: poolData.totalPool || 0,
           participants: poolData.participants || 0,
-          lastWinners: winnersData.map(w => ({
-            id: w.id,
-            username: w.name || w.username || 'Winner',
-            number: w.platform ? w.platform.toUpperCase() : (w.number || ''),
-            prize: Number(w.amount ?? w.prize ?? 0),
-            matchedDigits: w.data?.utr ? `UTR ${w.data.utr}` : (w.matchedDigits ? `${w.matchedDigits} digits matched` : ''),
-            time: formatTimeAgo(w.createdAt),
-            isJackpot: false
-          }))
         });
 
         if (user) {
@@ -581,7 +556,6 @@ function Lottery() {
         if (drawSoundFiredRef.current) return;
         const tickets = Object.values(myTicketsRef.current || {});
         if (tickets.length === 0) return;
-        sounds.lose?.();
         drawSoundFiredRef.current = true;
       }, 1500);
     });
@@ -633,7 +607,6 @@ function Lottery() {
         // One celebratory cue per draw — claim the slot so the lose-sound
         // fallback in onDrawComplete won't double up on this user.
         if (!drawSoundFiredRef.current && amount > 0) {
-          sounds.win?.();
           drawSoundFiredRef.current = true;
           if (drawLoseTimerRef.current) {
             clearTimeout(drawLoseTimerRef.current);
@@ -730,7 +703,7 @@ function Lottery() {
   }
 
   return (
-    <>
+    <div ref={soundRootRef} className="contents">
       <AnimatePresence>
         {showStickyBar && (
           <motion.div
@@ -1013,7 +986,7 @@ function Lottery() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
-          className="grid grid-cols-1 lg:grid-cols-3 gap-4"
+          className="grid grid-cols-1 gap-4"
         >
           <div className="lg:col-span-1 rounded-xl bg-gradient-to-br from-gold/10 via-dark-700 to-dark-700 p-5">
             <div className="flex items-center gap-3 mb-4">
@@ -1062,79 +1035,6 @@ function Lottery() {
             </div>
           </div>
 
-          <div className="lg:col-span-2 rounded-xl bg-gradient-to-br from-dark-700 to-dark-800 border border-dark-600 p-3 sm:p-5 overflow-hidden relative">
-            <div className="absolute top-0 right-0 w-64 h-64 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
-            <div className="relative flex items-center justify-between gap-2 mb-4 sm:mb-5">
-              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-accent/30 to-accent/10 border border-accent/20 flex items-center justify-center shrink-0">
-                  <GiPodium className="w-4 h-4 sm:w-5 sm:h-5 text-accent" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-white font-bold text-sm sm:text-base truncate">Recent Winners</h3>
-                  <p className="text-gray-500 text-[11px] sm:text-xs truncate">Live payouts · updated daily</p>
-                </div>
-              </div>
-              <Link
-                to="/winners"
-                className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-accent/10 hover:bg-accent/20 border border-accent/30 text-accent text-xs font-semibold transition-colors shrink-0"
-              >
-                <span className="hidden xs:inline">View All</span><span className="xs:hidden">All</span> <FiChevronRight className="w-4 h-4" />
-              </Link>
-            </div>
-
-            <div className="relative space-y-2">
-              {prizePool.lastWinners.length > 0 ? (
-                prizePool.lastWinners.slice(0, 5).map((winner, index) => {
-                  const platformColors = {
-                    PHONEPE: 'from-purple-500 to-purple-700',
-                    GPAY: 'from-blue-500 to-green-500',
-                    PAYTM: 'from-sky-400 to-blue-600',
-                    FAMPAY: 'from-yellow-400 to-orange-500',
-                    MOBIKWIK: 'from-emerald-400 to-teal-600',
-                    AMAZONPAY: 'from-yellow-400 to-amber-600',
-                  };
-                  const gradient = platformColors[winner.number] || 'from-accent to-accent/50';
-                  const initial = (winner.username?.[0] || 'W').toUpperCase();
-                  return (
-                    <motion.div
-                      key={winner.id}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: index * 0.06 }}
-                      className="group flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 rounded-xl bg-dark-800/60 hover:bg-dark-800 border border-dark-600/50 hover:border-accent/30 transition-all"
-                    >
-                      <div className={`w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-gradient-to-br ${gradient} flex items-center justify-center text-white font-bold text-xs sm:text-sm shadow-lg shrink-0`}>
-                        {initial}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 sm:gap-2">
-                          <span className="text-white font-semibold text-xs sm:text-sm truncate">{winner.username}</span>
-                          {winner.number && (
-                            <span className={`px-1.5 py-0.5 rounded bg-gradient-to-r ${gradient} text-white text-[9px] font-bold uppercase tracking-wide shrink-0`}>
-                              {winner.number}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] sm:text-xs text-gray-500 truncate">{winner.time}</div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="font-bold text-emerald-400 text-sm sm:text-base leading-tight whitespace-nowrap">
-                          ₹{Number(winner.prize).toLocaleString('en-IN')}
-                        </p>
-                        <p className="text-[9px] sm:text-[10px] text-gray-600 uppercase tracking-wide">received</p>
-                      </div>
-                    </motion.div>
-                  );
-                })
-              ) : (
-                <div className="text-center py-8">
-                  <GiTrophy className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-                  <p className="text-gray-500">No winners yet</p>
-                  <p className="text-gray-600 text-sm">Be the first to win!</p>
-                </div>
-              )}
-            </div>
-          </div>
         </motion.div>
 
         {!hasActiveDraw && upcomingSession && (
@@ -1293,7 +1193,7 @@ function Lottery() {
           )
         )}
       </div>
-    </>
+    </div>
   );
 }
 

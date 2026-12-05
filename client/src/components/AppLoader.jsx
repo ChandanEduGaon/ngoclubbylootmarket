@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GiTwoCoins } from 'react-icons/gi';
-import { FiWifiOff } from 'react-icons/fi';
+import { FiWifiOff } from '../icons/fi';
+import BrandLogo from './BrandLogo';
 
 // Fullscreen branded overlay loader. Mounted once near the root of the app
 // and toggled by the router/route-change hook so the user gets a brief
@@ -10,12 +10,16 @@ import { FiWifiOff } from 'react-icons/fi';
 //
 // Props:
 //   show: boolean — when true, the overlay fades in.
+//   variant: 'full' (default) — covers the whole window (first boot, login);
+//            'content' — covers only its positioned parent (Layout's <main>),
+//            so the sidebar/header stay usable during page changes.
 
 // After this many ms, surface a "slow network" hint so the user knows the
 // app didn't freeze — useful on flaky 3G / patchy wifi.
 const SLOW_NETWORK_AFTER_MS = 3000;
 
-function AppLoader({ show }) {
+function AppLoader({ show, variant = 'full' }) {
+  const isContent = variant === 'content';
   const [slow, setSlow] = useState(false);
 
   useEffect(() => {
@@ -36,12 +40,14 @@ function AppLoader({ show }) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[9999] flex items-center justify-center pointer-events-auto"
+          className={isContent
+            ? 'absolute inset-0 z-20 flex items-start justify-center pt-[22vh] pointer-events-auto'
+            : 'fixed inset-0 z-[9999] flex items-center justify-center pointer-events-auto'}
           aria-hidden="true"
         >
           {/* Backdrop — blurred dark wash so underlying page doesn't peek
               through and the brand mark sits cleanly on solid color. */}
-          <div className="absolute inset-0 bg-dark-900/95 backdrop-blur-md" />
+          <div className={isContent ? 'absolute inset-0 bg-dark-600' : 'absolute inset-0 bg-dark-900/95 backdrop-blur-md'} />
 
           {/* Ambient accent glow behind the mark. */}
           <motion.div
@@ -64,9 +70,9 @@ function AppLoader({ show }) {
               <motion.div
                 animate={{ rotate: [0, 6, -6, 0] }}
                 transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-                className="w-20 h-20 rounded-2xl bg-gradient-to-br from-accent via-accent to-emerald-400 flex items-center justify-center shadow-2xl shadow-accent/40 ring-2 ring-accent/30"
+                className="w-20 h-20 rounded-2xl overflow-hidden shadow-2xl shadow-black/40"
               >
-                <GiTwoCoins className="w-10 h-10 text-dark-900" />
+                <BrandLogo size={80} rounded="rounded-2xl" />
               </motion.div>
               {/* Tiny halo rotating around the plate */}
               <motion.div

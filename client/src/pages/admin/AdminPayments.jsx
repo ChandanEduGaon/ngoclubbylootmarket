@@ -14,10 +14,9 @@ import {
   updatePaymentAccount,
   deletePaymentAccount,
   togglePaymentAccount,
-  resetDailyUsage,
-  getRazorpaySwitch,
-  setRazorpaySwitch
+  resetDailyUsage
 } from '../../services/api';
+import DepositOptionsCard from './DepositOptionsCard';
 
 const PAYMENT_TYPES = {
   upi: { label: 'UPI', icon: FiSmartphone, color: 'from-purple-500 to-pink-500' },
@@ -37,8 +36,6 @@ function AdminPayments() {
   const [deleting, setDeleting] = useState(null);
   const [activeTab, setActiveTab] = useState('all');
   const [stats, setStats] = useState({ total: 0, totalActive: 0 });
-  const [razorpayOn, setRazorpayOn] = useState(false);
-  const [razorpaySaving, setRazorpaySaving] = useState(false);
 
   const [formData, setFormData] = useState({
     type: 'upi',
@@ -59,33 +56,7 @@ function AdminPayments() {
 
   useEffect(() => {
     fetchAccounts();
-    fetchRazorpaySwitch();
   }, []);
-
-  const fetchRazorpaySwitch = async () => {
-    try {
-      const res = await getRazorpaySwitch();
-      setRazorpayOn(!!res.data.data.enabled);
-    } catch (error) {
-      console.error('Fetch Razorpay switch error:', error);
-    }
-  };
-
-  const handleToggleRazorpay = async () => {
-    const next = !razorpayOn;
-    setRazorpaySaving(true);
-    // Optimistic flip; revert on failure.
-    setRazorpayOn(next);
-    try {
-      await setRazorpaySwitch(next);
-      toast.success(`Razorpay ${next ? 'enabled' : 'disabled'}`);
-    } catch (error) {
-      setRazorpayOn(!next);
-      toast.error('Failed to update Razorpay switch');
-    } finally {
-      setRazorpaySaving(false);
-    }
-  };
 
   const fetchAccounts = async () => {
     setLoading(true);
@@ -578,50 +549,8 @@ function AdminPayments() {
         </div>
       </div>
 
-      {/* Razorpay master switch — when ON, user deposits go through Razorpay (via Mentra)
-          and the manual UPI/bank/crypto accounts below are hidden from users. */}
-      <div className={`rounded-xl border p-4 sm:p-5 transition-colors ${
-        razorpayOn ? 'border-accent/40 bg-accent/5' : 'border-dark-600 bg-dark-800'
-      }`}>
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className={`p-2.5 sm:p-3 rounded-xl shrink-0 bg-gradient-to-br ${
-              razorpayOn ? 'from-blue-500 to-indigo-600' : 'from-gray-600 to-gray-700'
-            }`}>
-              <FiCreditCard className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                Razorpay
-                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                  razorpayOn ? 'bg-green-500/20 text-green-400' : 'bg-gray-500/20 text-gray-400'
-                }`}>
-                  {razorpayOn ? 'ON' : 'OFF'}
-                </span>
-              </h2>
-              <p className="text-gray-500 text-xs sm:text-sm">
-                {razorpayOn
-                  ? 'Deposits are processed via Razorpay. Manual accounts below are hidden from users.'
-                  : 'Turn on to process user deposits via Razorpay instead of manual payment accounts.'}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={handleToggleRazorpay}
-            disabled={razorpaySaving}
-            aria-label="Toggle Razorpay"
-            className={`relative shrink-0 w-14 h-7 rounded-full transition-colors disabled:opacity-60 ${
-              razorpayOn ? 'bg-accent' : 'bg-dark-600'
-            }`}
-          >
-            <span
-              className={`absolute top-1 w-5 h-5 rounded-full bg-white transition-all ${
-                razorpayOn ? 'left-8' : 'left-1'
-              }`}
-            />
-          </button>
-        </div>
-      </div>
+      {/* Deposit amount options shown to users (min, max, quick picks). */}
+      <DepositOptionsCard />
 
       {/* Stats — 2-col on mobile keeps cards readable, 4-col on lg */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">

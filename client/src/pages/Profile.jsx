@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import useStore from "../store/useStore";
-import PageHeader from "../components/PageHeader";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   FiUser,
@@ -27,10 +26,15 @@ import {
   FiUsers,
   FiRefreshCw,
   FiGift,
-} from "react-icons/fi";
+  FiCreditCard,
+  FiChevronRight,
+  FiArrowDownCircle,
+  FiCopy,
+} from "../icons/fi";
 import { GiTwoCoins, GiTrophy, GiPodium } from "react-icons/gi";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 import toast from "react-hot-toast";
+import { copyToClipboard } from "../utils/clipboard";
 import CountUp from "react-countup";
 import {
   getUserProfile,
@@ -44,6 +48,7 @@ import { useCurrency } from "../contexts/CurrencyContext";
 import { rewriteAmounts } from "../utils/formatAmount";
 import usePageTitle from "../hooks/usePageTitle";
 
+import { BrandWatermark } from '../components/BrandLogo';
 function Profile() {
   usePageTitle("Profile");
   const navigate = useNavigate();
@@ -69,7 +74,11 @@ function Profile() {
 
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("profile");
+  // Active section lives in the URL (?tab=), like the wallet, so links and the
+  // back button land on the right section.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const PROFILE_TABS = ["overview", "numbers", "votes", "history"];
+  const activeTab = PROFILE_TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "overview";
   const [myTickets, setMyTickets] = useState([]);
   const [myVotes, setMyVotes] = useState([]);
   const [cashingOut, setCashingOut] = useState(null);
@@ -414,7 +423,7 @@ function Profile() {
     return (
       <div className="text-center py-20">
         <FiUser className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-        <h2 className="text-xl font-bold text-white mb-2">Profile Not Found</h2>
+        <h2 className="text-xl font-semibold text-white mb-2">Profile Not Found</h2>
         <p className="text-gray-500">Unable to load your profile data</p>
       </div>
     );
@@ -433,131 +442,41 @@ function Profile() {
     { name: "Earned", value: userData.totalEarned, color: "#4ECDC4" },
   ].filter((d) => d.value > 0);
 
+  const SECTION_META = {
+    overview: { title: "Overview", subtitle: "Your account at a glance." },
+    numbers: { title: "My numbers", subtitle: `${myTickets?.length || 0} ticket${myTickets?.length === 1 ? "" : "s"}` },
+    votes: { title: "My votes", subtitle: `${myVotes?.length || 0} vote${myVotes?.length === 1 ? "" : "s"}` },
+    history: { title: "History", subtitle: "Every transaction on your account." },
+  };
+  const meta = SECTION_META[activeTab];
+
   return (
-    <div className="mx-auto space-y-3">
-      <PageHeader
-        icon={FiUser}
-        title="Profile"
-        description="Your account & statistics"
-      />
-
-      {/* Tabs */}
-      <div className="flex gap-1 p-1 rounded-xl bg-dark-800 border border-dark-600 overflow-x-auto">
-        {[
-          { id: "profile", label: "Profile", icon: FiUser },
-          { id: "numbers", label: "My Numbers", icon: FiHash },
-          { id: "votes", label: "My Votes", icon: FiThumbsUp },
-          { id: "history", label: "History", icon: FiClock },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex-1 flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
-              activeTab === tab.id
-                ? "bg-accent text-dark-900 shadow-lg shadow-accent/20"
-                : "text-gray-400 hover:text-white hover:bg-dark-700/60"
-            }`}
-          >
-            <tab.icon className="w-4 h-4" />
-            <span className="hidden sm:inline">{tab.label}</span>
-          </button>
-        ))}
-      </div>
-
+    <ProfileShell
+      active={activeTab}
+      userData={userData}
+      counts={{ numbers: myTickets?.length || 0, votes: myVotes?.length || 0 }}
+      title={meta.title}
+      subtitle={meta.subtitle}
+      isAdmin={isAdmin}
+      enteringAdmin={enteringAdmin}
+      onEnterAdmin={handleEnterAdmin}
+      onLogout={() => {
+        logout();
+        navigate("/login");
+      }}
+      formatDate={formatDate}
+      balanceText={formatCurrencyFull(userData.balance)}
+    >
       {/* Tab Content */}
       <AnimatePresence mode="wait">
-        {activeTab === "profile" && (
+        {activeTab === "overview" && (
           <motion.div
-            key="profile"
+            key="overview"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
             className="space-y-4"
           >
-            {/* User Card — hero block with avatar, identity, copyable ID, balance */}
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-accent/15 via-dark-800 to-dark-900 border border-accent/20 shadow-xl"
-            >
-              <div className="absolute inset-0 bg-grid opacity-10" />
-              <div className="absolute -top-24 -right-24 w-72 h-72 bg-accent/20 rounded-full blur-3xl" />
-              <div className="absolute -bottom-24 -left-24 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl" />
-
-              <div className="relative p-6 sm:p-8">
-                <div className="flex flex-col sm:flex-row gap-6">
-                  <div className="flex-shrink-0 self-center sm:self-start">
-                    <div className="relative">
-                      <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-gradient-to-br from-accent via-accent/80 to-accent/40 flex items-center justify-center shadow-lg shadow-accent/30 ring-2 ring-accent/40">
-                        <FiUser className="w-10 h-10 sm:w-12 sm:h-12 text-dark-900" />
-                      </div>
-                      <div className="absolute -bottom-1 -right-1 bg-emerald-500 rounded-full w-6 h-6 border-2 border-dark-900 flex items-center justify-center">
-                        <FiShield className="w-3 h-3 text-dark-900" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex-1 space-y-4 min-w-0">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h2 className="text-2xl sm:text-3xl font-bold text-white truncate">
-                          {userData.username}
-                        </h2>
-                        <span className="px-2.5 py-1 rounded-full bg-accent/15 text-accent text-[11px] font-bold uppercase tracking-wider border border-accent/30">
-                          Verified
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-4 mt-2 text-gray-400 text-sm flex-wrap">
-                        {userData.phone && (
-                          <span className="flex items-center gap-1.5">
-                            <FiPhone className="w-3.5 h-3.5" /> {userData.phone}
-                          </span>
-                        )}
-                        {userData.email && (
-                          <span className="flex items-center gap-1.5">
-                            <FiMail className="w-3.5 h-3.5" /> {userData.email}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3 mt-2 text-xs text-gray-500 flex-wrap">
-                        <span className="flex items-center gap-1.5">
-                          <FiCalendar className="w-3.5 h-3.5" />
-                          Joined {formatDate(userData.joinedAt)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="pt-4 border-t border-white/5">
-                      <p className="text-gray-400 text-xs uppercase tracking-wider font-semibold mb-1">
-                        Current Balance
-                      </p>
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-3xl sm:text-4xl font-bold bg-gradient-to-r from-accent to-emerald-400 bg-clip-text text-transparent">
-                          {formatCurrencyFull(userData.balance)}
-                        </span>
-                      </div>
-                      <div className="flex gap-2 mt-3">
-                        <button
-                          onClick={() => navigate('/wallet?tab=buy')}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition-colors"
-                        >
-                          <FiDownload className="w-3.5 h-3.5" />
-                          Deposit
-                        </button>
-                        <button
-                          onClick={() => navigate('/wallet?tab=withdrawals')}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-300 border border-yellow-500/30 transition-colors"
-                        >
-                          <FiArrowUpRight className="w-3.5 h-3.5" />
-                          Withdraw
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-
             {/* Headline stat cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {[
@@ -602,7 +521,7 @@ function Profile() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.05 }}
                   whileHover={{ y: -2 }}
-                  className={`p-4 sm:p-5 rounded-xl bg-dark-800 border border-dark-600 hover:border-accent/30 hover:ring-1 ${stat.ring} transition-all`}
+                  className={`p-4 rounded-3xl bg-dark-600/60 border border-white/[0.06] hover:border-accent/30 hover:ring-1 ${stat.ring} transition-all`}
                 >
                   <div
                     className={`w-11 h-11 rounded-xl ${stat.bg} flex items-center justify-center mb-3`}
@@ -612,7 +531,7 @@ function Profile() {
                   <p className="text-gray-500 text-xs uppercase tracking-wider font-semibold mb-1">
                     {stat.label}
                   </p>
-                  <p className={`text-xl sm:text-2xl font-bold ${stat.color}`}>
+                  <p className={`text-xl sm:text-2xl font-semibold ${stat.color}`}>
                     {stat.isCount ? (
                       <CountUp end={stat.value} duration={1.5} />
                     ) : (
@@ -626,12 +545,12 @@ function Profile() {
             {/* Insight grid: balance breakdown + transaction summary + achievements */}
             <div className="grid lg:grid-cols-2 gap-4">
               {/* Balance Breakdown Chart */}
-              <div className="p-6 rounded-xl bg-dark-800 border border-dark-600">
-                <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
+              <div className="p-5 rounded-3xl bg-dark-600/60 border border-white/[0.06]">
+                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
                   <FiDollarSign className="text-accent" />
                   Balance Breakdown
                 </h3>
-                <div className="flex items-center gap-6">
+                <div className="flex items-center gap-5">
                   <div className="w-32 h-32">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
@@ -676,8 +595,8 @@ function Profile() {
               </div>
 
               {/* Transaction Stats */}
-              <div className="p-6 rounded-xl bg-dark-800 border border-dark-600">
-                <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
+              <div className="p-5 rounded-3xl bg-dark-600/60 border border-white/[0.06]">
+                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
                   <FiActivity className="text-accent" />
                   Transaction Summary
                 </h3>
@@ -699,16 +618,6 @@ function Profile() {
                       color: "text-red-400",
                     },
                     {
-                      label: "Transfers Sent",
-                      value: stats.transfersSent,
-                      color: "text-orange-400",
-                    },
-                    {
-                      label: "Transfers Received",
-                      value: stats.transfersReceived,
-                      color: "text-blue-400",
-                    },
-                    {
                       label: "Total Winnings",
                       value: stats.totalWinnings,
                       color: "text-gold-light",
@@ -720,7 +629,7 @@ function Profile() {
                       className="p-3 rounded-lg bg-dark-700"
                     >
                       <p className="text-gray-500 text-xs">{item.label}</p>
-                      <p className={`text-xl font-bold ${item.color}`}>
+                      <p className={`text-xl font-semibold ${item.color}`}>
                         {item.isCurrency
                           ? formatCurrency(item.value)
                           : item.value}
@@ -731,8 +640,8 @@ function Profile() {
               </div>
 
               {/* Achievements/Badges */}
-              <div className="lg:col-span-2 p-6 rounded-xl bg-dark-800 border border-dark-600">
-                <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
+              <div className="lg:col-span-2 p-5 rounded-3xl bg-dark-600/60 border border-white/[0.06]">
+                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
                   <FiStar className="text-gold-light" />
                   Achievements
                 </h3>
@@ -804,10 +713,10 @@ function Profile() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="rounded-xl bg-dark-800 border border-dark-600 overflow-hidden"
+            className="rounded-3xl bg-dark-600/60 border border-white/[0.06] overflow-hidden"
           >
             <div className="p-4 border-b border-dark-600">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <h3 className="text-lg font-semibold text-white flex items-center gap-2">
                 <FiHash className="text-accent" />
                 My Tickets ({myTickets?.length || 0})
               </h3>
@@ -843,7 +752,7 @@ function Profile() {
                             {ticket.number.split("").map((digit, idx) => (
                               <span
                                 key={idx}
-                                className={`w-8 h-10 rounded-lg font-mono font-bold flex items-center justify-center ${
+                                className={`w-8 h-10 rounded-lg font-mono font-semibold flex items-center justify-center ${
                                   idx < matchedDigits
                                     ? "bg-accent/20 text-accent border border-accent/30"
                                     : status === "lost" && idx === matchedDigits
@@ -913,7 +822,7 @@ function Profile() {
                           {matchedDigits > 0 && status !== "lost" && (
                             <div className="flex gap-3 text-sm">
                               <div className="text-center">
-                                <p className="text-purple-light font-bold">
+                                <p className="text-purple-light font-semibold">
                                   {multiplier}x
                                 </p>
                                 <p className="text-gray-500 text-xs">
@@ -921,7 +830,7 @@ function Profile() {
                                 </p>
                               </div>
                               <div className="text-center">
-                                <p className="text-gold-light font-bold">
+                                <p className="text-gold-light font-semibold">
                                   {formatCurrency(currentReturn)}
                                 </p>
                                 <p className="text-gray-500 text-xs">return</p>
@@ -991,10 +900,10 @@ function Profile() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="rounded-xl bg-dark-800 border border-dark-600 overflow-hidden"
+            className="rounded-3xl bg-dark-600/60 border border-white/[0.06] overflow-hidden"
           >
             <div className="p-4 border-b border-dark-600">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <h3 className="text-lg font-semibold text-white flex items-center gap-2">
                 <FiThumbsUp className="text-accent" />
                 My Votes ({myVotes?.length || 0})
               </h3>
@@ -1016,7 +925,7 @@ function Profile() {
                           {vote.number.split("").map((digit, idx) => (
                             <span
                               key={idx}
-                              className={`w-7 h-9 rounded-md font-mono font-bold flex items-center justify-center text-sm ${
+                              className={`w-7 h-9 rounded-md font-mono font-semibold flex items-center justify-center text-sm ${
                                 vote.voteStatus === "won"
                                   ? "bg-accent/20 text-accent border border-accent/30"
                                   : vote.voteStatus === "lost"
@@ -1094,11 +1003,11 @@ function Profile() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="rounded-2xl bg-gradient-to-br from-dark-800 to-dark-900 border border-dark-600 overflow-hidden shadow-xl"
+            className="rounded-3xl bg-dark-600/60 border border-white/[0.06] overflow-hidden"
           >
             {/* Header + filter dropdown */}
-            <div className="p-4 sm:p-5 border-b border-dark-600 bg-dark-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+            <div className="p-4 border-b border-dark-600 bg-dark-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h3 className="text-lg font-semibold text-white flex items-center gap-2">
                 <div className="w-9 h-9 rounded-lg bg-accent/15 flex items-center justify-center">
                   <FiClock className="text-accent w-4 h-4" />
                 </div>
@@ -1209,7 +1118,7 @@ function Profile() {
                               </p>
                               {pill && (
                                 <span
-                                  className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${pill.className}`}
+                                  className={`text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border ${pill.className}`}
                                 >
                                   {pill.label}
                                 </span>
@@ -1224,7 +1133,7 @@ function Profile() {
                         </div>
                         <div className="text-right shrink-0">
                           <p
-                            className={`font-bold text-sm whitespace-nowrap ${
+                            className={`font-semibold text-sm whitespace-nowrap ${
                               isPendingDeposit
                                 ? "text-gray-400"
                                 : meta.credit
@@ -1283,7 +1192,8 @@ function Profile() {
                 )}
               </>
             ) : (
-              <div className="p-16 text-center">
+              <div className="relative isolate p-16 text-center">
+                <BrandWatermark />
                 <div className="w-16 h-16 rounded-2xl bg-dark-700 flex items-center justify-center mx-auto mb-4">
                   <FiActivity className="w-7 h-7 text-gray-600" />
                 </div>
@@ -1299,47 +1209,233 @@ function Profile() {
         )}
       </AnimatePresence>
 
-      {/* Admin panel access — only shown to admin accounts */}
-      {isAdmin && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
-          className="mt-6"
-        >
-          <button
-            onClick={handleEnterAdmin}
-            disabled={enteringAdmin}
-            className="w-full flex items-center justify-center gap-2 py-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 font-semibold hover:bg-red-500/20 transition-colors disabled:opacity-50"
-          >
-            {enteringAdmin ? (
-              <div className="w-5 h-5 border-2 border-red-400 border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <FiShield className="w-5 h-5" />
-            )}
-            {enteringAdmin ? "Opening…" : "Login as Admin"}
-          </button>
-        </motion.div>
-      )}
+    </ProfileShell>
+  );
+}
 
-      {/* Logout Button */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-        className="mt-6"
-      >
-        <button
-          onClick={() => {
-            logout();
-            navigate("/login");
-          }}
-          className="w-full flex items-center justify-center gap-2 py-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 font-semibold hover:bg-red-500/20 transition-colors"
-        >
-          <FiLogOut className="w-5 h-5" />
-          Log Out
-        </button>
-      </motion.div>
+// Profile sections (each has its own ?tab= URL; overview = no param).
+const PROFILE_NAV = [
+  { id: "overview", label: "Overview", icon: FiUser, to: "/profile" },
+  { id: "numbers", label: "My numbers", icon: FiHash, to: "/profile?tab=numbers", count: "numbers" },
+  { id: "votes", label: "My votes", icon: FiThumbsUp, to: "/profile?tab=votes", count: "votes" },
+  { id: "history", label: "History", icon: FiClock, to: "/profile?tab=history" },
+];
+
+/**
+ * Profile page frame, matching the wallet:
+ * lg+: sticky left column (profile card + section menu + account actions), content right.
+ * Below lg: profile card on top, then a horizontally scrolling section menu.
+ */
+function ProfileShell({
+  active,
+  userData,
+  counts,
+  title,
+  subtitle,
+  isAdmin,
+  enteringAdmin,
+  onEnterAdmin,
+  onLogout,
+  formatDate,
+  balanceText,
+  children,
+}) {
+  const initials = (userData.username || "?").slice(0, 2).toUpperCase();
+
+  const adminButton = isAdmin && (
+    <button
+      onClick={onEnterAdmin}
+      disabled={enteringAdmin}
+      className="flex h-10 w-full items-center gap-2.5 rounded-2xl px-2.5 text-[13px] font-medium text-amber-300 transition-colors hover:bg-amber-500/10 disabled:opacity-50"
+    >
+      <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/10">
+        {enteringAdmin ? (
+          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-amber-300 border-t-transparent" />
+        ) : (
+          <FiShield className="h-4 w-4" />
+        )}
+      </span>
+      {enteringAdmin ? "Opening…" : "Login as Admin"}
+    </button>
+  );
+
+  const logoutButton = (
+    <button
+      onClick={onLogout}
+      className="flex h-10 w-full items-center gap-2.5 rounded-2xl px-2.5 text-[13px] font-medium text-red-400 transition-colors hover:bg-red-500/10"
+    >
+      <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-red-500/10">
+        <FiLogOut className="h-4 w-4" />
+      </span>
+      Log out
+    </button>
+  );
+
+  return (
+    <div className="lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-5 xl:grid-cols-[340px_minmax(0,1fr)] xl:gap-6">
+      {/* Left column */}
+      <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+        {/* Profile card */}
+        <div className="relative overflow-hidden rounded-3xl border border-white/[0.06] bg-gradient-to-br from-dark-400 via-dark-600 to-dark-800 p-4">
+          <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-accent/15 blur-3xl" />
+          <div className="pointer-events-none absolute inset-0 opacity-[0.04] [background-image:radial-gradient(circle_at_1px_1px,#fff_1px,transparent_0)] [background-size:14px_14px]" />
+
+          <div className="relative">
+            <div className="flex items-center gap-3.5">
+              <div className="relative shrink-0">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-accent-700 text-xl font-bold text-dark-900 shadow-lg shadow-accent/20">
+                  {initials}
+                </div>
+                <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-dark-600 bg-emerald-500">
+                  <FiShield className="h-3 w-3 text-dark-900" />
+                </span>
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="truncate text-lg font-semibold text-white">{userData.username}</h2>
+                  <span className="shrink-0 rounded-full border border-accent/30 bg-accent/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
+                    Verified
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(String(userData.accountId || userData.id)).then(() => toast.success("ID copied"))
+                  }
+                  title="Copy ID"
+                  className="mt-0.5 flex items-center gap-1.5 font-mono text-xs text-gray-300 hover:text-white"
+                >
+                  ID {userData.accountId || userData.id}
+                  <FiCopy className="h-3 w-3 text-gray-500" />
+                </button>
+                <p className="mt-0.5 flex items-center gap-1.5 text-xs text-gray-400">
+                  <FiCalendar className="h-3 w-3" /> Joined {formatDate(userData.joinedAt)}
+                </p>
+              </div>
+            </div>
+
+            {(userData.phone || userData.email) && (
+              <div className="mt-4 space-y-1.5 rounded-2xl bg-black/20 px-3 py-2.5 text-xs text-gray-300">
+                {userData.phone && (
+                  <p className="flex items-center gap-2 truncate">
+                    <FiPhone className="h-3.5 w-3.5 shrink-0 text-gray-500" /> {userData.phone}
+                  </p>
+                )}
+                {userData.email && (
+                  <p className="flex items-center gap-2 truncate">
+                    <FiMail className="h-3.5 w-3.5 shrink-0 text-gray-500" /> {userData.email}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4">
+              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-gray-400">Balance</p>
+              <p className="mt-0.5 text-2xl font-semibold tracking-tight text-white tabular-nums">{balanceText}</p>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Link
+                to="/wallet?tab=buy"
+                className="flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-accent text-sm font-semibold text-dark-900 transition hover:brightness-110"
+              >
+                <FiArrowDownCircle className="h-4 w-4" /> Deposit
+              </Link>
+              <Link
+                to="/wallet?tab=withdraw"
+                className="flex h-10 items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10"
+              >
+                <FiArrowUpRight className="h-4 w-4" /> Withdraw
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop menu */}
+        <nav className="hidden rounded-3xl border border-white/[0.06] bg-dark-600/60 p-2 lg:block">
+          <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-500">Profile</p>
+          {PROFILE_NAV.map((item) => {
+            const isActive = item.id === active;
+            const count = item.count ? counts[item.count] : null;
+            return (
+              <Link
+                key={item.id}
+                to={item.to}
+                className={`group relative flex h-10 items-center gap-2.5 rounded-2xl px-2.5 text-[13px] font-medium transition-colors ${
+                  isActive ? "bg-accent/10 text-white" : "text-gray-300 hover:bg-white/5 hover:text-white"
+                }`}
+              >
+                {isActive && <span className="absolute bottom-2.5 left-0 top-2.5 w-1 rounded-full bg-accent" />}
+                <span
+                  className={`flex h-7 w-7 items-center justify-center rounded-xl ${
+                    isActive ? "bg-accent text-dark-900" : "bg-white/5 text-gray-400 group-hover:text-white"
+                  }`}
+                >
+                  <item.icon className="h-4 w-4" />
+                </span>
+                {item.label}
+                {count > 0 && (
+                  <span className="ml-auto rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-gray-300">{count}</span>
+                )}
+                <FiChevronRight className={`h-4 w-4 ${count > 0 ? "" : "ml-auto"} ${isActive ? "text-accent" : "text-gray-600"}`} />
+              </Link>
+            );
+          })}
+
+          <div className="mt-2 border-t border-white/[0.06] pt-2">
+            <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-500">Account</p>
+            <Link
+              to="/wallet"
+              className="group flex h-10 items-center gap-2.5 rounded-2xl px-2.5 text-[13px] font-medium text-gray-300 transition-colors hover:bg-white/5 hover:text-white"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-white/5 text-gray-400 group-hover:text-white">
+                <FiCreditCard className="h-4 w-4" />
+              </span>
+              Wallet
+              <FiChevronRight className="ml-auto h-4 w-4 text-gray-600" />
+            </Link>
+            {adminButton}
+            {logoutButton}
+          </div>
+        </nav>
+
+        {/* Mobile / tablet menu */}
+        <nav className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide lg:hidden">
+          {PROFILE_NAV.map((item) => {
+            const isActive = item.id === active;
+            const count = item.count ? counts[item.count] : null;
+            return (
+              <Link
+                key={item.id}
+                to={item.to}
+                className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl px-3.5 text-[13px] font-semibold transition-colors ${
+                  isActive ? "bg-accent text-dark-900" : "bg-dark-400 text-gray-300 hover:text-white"
+                }`}
+              >
+                <item.icon className="h-4 w-4" />
+                {item.label}
+                {count > 0 && <span className={`text-[11px] ${isActive ? "text-dark-900/70" : "text-gray-500"}`}>{count}</span>}
+              </Link>
+            );
+          })}
+        </nav>
+      </aside>
+
+      {/* Content */}
+      <section className="mt-4 min-w-0 lg:mt-0">
+        <div className="mb-4">
+          <p className="hidden text-xs font-medium uppercase tracking-[0.14em] text-gray-500 lg:block">Profile</p>
+          <h1 className="text-xl font-semibold text-white lg:text-2xl">{title}</h1>
+          {subtitle && <p className="mt-0.5 text-sm text-gray-400">{subtitle}</p>}
+        </div>
+        {children}
+
+        {/* Account actions on mobile (desktop has them in the left menu) */}
+        <div className="mt-5 space-y-1 rounded-3xl border border-white/[0.06] bg-dark-600/60 p-2 lg:hidden">
+          {adminButton}
+          {logoutButton}
+        </div>
+      </section>
     </div>
   );
 }

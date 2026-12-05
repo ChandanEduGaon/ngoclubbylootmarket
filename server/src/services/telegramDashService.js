@@ -141,32 +141,6 @@ class TelegramDashService {
     ].filter(Boolean);
     return this._send(lines.join('\n'));
   }
-
-  // Fired only when a Razorpay deposit is confirmed PAID by the webhook (via Mentra).
-  // Distinct from notifyDeposit (which announces a new/pending request).
-  notifyDepositPaid({
-    user,
-    amount,
-    bonusAmount = null,
-    priceLabel = null,
-    orderId = null,
-    paymentId = null,
-  }) {
-    const lines = [
-      '✅ <b>Deposit Paid (Razorpay)</b>',
-      '',
-      `👤 <b>User:</b> ${escapeHtml(user.username)} <code>(#${user.id})</code>`,
-      user.email ? `📧 <b>Email:</b> ${escapeHtml(user.email)}` : null,
-      user.phone ? `📱 <b>Phone:</b> <code>${escapeHtml(user.phone)}</code>` : null,
-      `💵 <b>Zynk Amount:</b> ${formatINR(amount)} Z`,
-      bonusAmount ? `🎁 <b>Bonus:</b> ${formatINR(bonusAmount)} Z` : null,
-      priceLabel ? `🏷️ <b>Price:</b> ${escapeHtml(priceLabel)}` : null,
-      orderId ? `🆔 <b>Order ID:</b> <code>#${orderId}</code>` : null,
-      paymentId ? `🧾 <b>Razorpay Payment:</b> <code>${escapeHtml(paymentId)}</code>` : null,
-      `🕐 <b>Time:</b> ${nowIST()}`,
-    ].filter(Boolean);
-    return this._send(lines.join('\n'));
-  }
 }
 
 module.exports = TelegramDashService;

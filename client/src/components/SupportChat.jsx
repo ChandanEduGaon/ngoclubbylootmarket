@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiX, FiSend, FiMessageCircle } from 'react-icons/fi';
+import { FiX, FiSend, FiMessageCircle } from '../icons/fi';
 import { getSupportConversation, sendSupportMessage, markSupportRead } from '../services/api';
 import socketService from '../services/socket';
 

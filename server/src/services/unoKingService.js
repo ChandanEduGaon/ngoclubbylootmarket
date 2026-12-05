@@ -1,4 +1,5 @@
 const db = require('../config/database');
+const { ROUND_CODES, nextRoundId } = require('../utils/roundId');
 const crypto = require('crypto');
 
 // UNO King — 4 PARALLEL server-authoritative single-card lotteries, one per
@@ -66,14 +67,9 @@ function secureSample(range, count) {
 class UnoKingService {
   constructor(io) {
     this.io = io;
-    this.predictionService = null;
     this.currentRounds = new Map();
     this.timers = new Map();
     this.running = false;
-  }
-
-  setPredictionService(svc) {
-    this.predictionService = svc;
   }
 
   getCurrentRound(type) {
@@ -203,26 +199,10 @@ class UnoKingService {
   }
 
   async _generatePeriodId(type) {
-    // Format: YYYYMMDD + 0N + 5-digit daily sequence (15 chars total),
-    // where 0N = zero-padded card_count_type (01..04).
-    const now = new Date();
-    const pad = (n, w = 2) => String(n).padStart(w, '0');
-    const day = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-    const typePrefix = pad(type);
-
-    const [rows] = await db.pool.query(
-      `SELECT period_id FROM uno_king_rounds
-        WHERE card_count_type = ? AND period_id LIKE ?
-        ORDER BY id DESC LIMIT 1`,
-      [type, `${day}${typePrefix}%`]
-    );
-
-    let seq = 1;
-    if (rows.length > 0) {
-      const last = parseInt(String(rows[0].period_id).slice(-5), 10);
-      if (Number.isFinite(last)) seq = last + 1;
-    }
-    return `${day}${typePrefix}${String(seq).padStart(5, '0')}`;
+    // YYYYMMDD + lane code + 4-digit daily sequence (utils/roundId.js): UNO King lanes are 05–08.
+    const code = ROUND_CODES.uno[type];
+    if (!code) throw new Error(`No round code for lane ${type}`);
+    return nextRoundId((sql, p) => db.pool.query(sql, p), 'uno_king_rounds', code);
   }
 
   async _openRound(type) {
@@ -297,21 +277,8 @@ class UnoKingService {
     if (!round) return;
 
     try {
-      // Durable lookup — falls through to prediction_log table if the
-      // in-memory Map was wiped by a PM2 restart between broadcast and now.
-      let cards = null;
-      if (this.predictionService) {
-        const { cards: resolved, source } = await this.predictionService
-          .resolveCardsForRound(round.id, 'uno_king', 1);
-        if (resolved) {
-          cards = resolved;
-          console.log(`[UNO/${type}] Used predicted cards (${source}) for round ${round.id}: ${JSON.stringify(cards)}`);
-        }
-      }
-      if (!cards) {
-        console.log(`[UNO/${type}] No predicted card for round ${round.id} — using random sample`);
-        cards = secureSample(UNO_DECK_SIZE, 1);
-      }
+      // The result is always a fresh cryptographically random draw.
+      const cards = secureSample(UNO_DECK_SIZE, 1);
       // Exactly one card is revealed per round — `card` is the single outcome.
       const card = cards[0];
       const wild = isUnoWild(card);

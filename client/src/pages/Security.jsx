@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { FiLock, FiShield, FiCheck, FiServer, FiKey, FiEye, FiRefreshCw, FiAlertTriangle } from 'react-icons/fi';
+import { FiLock, FiShield, FiCheck, FiServer, FiKey, FiEye, FiRefreshCw, FiAlertTriangle } from '../icons/fi';
 import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
 
@@ -69,7 +69,7 @@ function Security() {
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5 sm:p-6 mb-6"
+        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 sm:p-5 mb-5"
       >
         <p className="text-gray-400 text-sm sm:text-base leading-relaxed">
           Security is at the foundation of everything we do at NGO Club. We employ industry-leading
@@ -79,14 +79,14 @@ function Security() {
       </motion.div>
 
       {/* Security Features */}
-      <div className="grid sm:grid-cols-2 gap-4 mb-6">
+      <div className="grid sm:grid-cols-2 gap-4 mb-5">
         {securityFeatures.map((feature, index) => (
           <motion.div
             key={feature.title}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.1 }}
-            className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5"
+            className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4"
           >
             <div className="flex items-center gap-3 mb-3">
               <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
@@ -112,11 +112,11 @@ function Security() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3 }}
-        className="mb-6"
+        className="mb-5"
       >
         <div className="flex items-center gap-2 mb-4">
           <FiRefreshCw className="w-5 h-5 text-accent" />
-          <h2 className="text-lg font-bold text-white">Provably Fair Gaming</h2>
+          <h2 className="text-lg font-semibold text-white">Provably Fair Gaming</h2>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
           {fairnessFeatures.map((feature, index) => (
@@ -133,14 +133,14 @@ function Security() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.4 }}
-        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-5 sm:p-6 mb-6"
+        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-4 sm:p-5 mb-5"
       >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
             <FiAlertTriangle className="w-5 h-5 text-accent" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-white">Protect Your Account</h3>
+            <h3 className="text-lg font-semibold text-white">Protect Your Account</h3>
             <p className="text-gray-400 text-sm">Tips to keep your account secure</p>
           </div>
         </div>
@@ -159,14 +159,14 @@ function Security() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.5 }}
-        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5 sm:p-6 text-center"
+        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 sm:p-5 text-center"
       >
-        <h3 className="text-lg font-bold text-white mb-2">Report a Security Issue</h3>
+        <h3 className="text-lg font-semibold text-white mb-2">Report a Security Issue</h3>
         <p className="text-gray-400 text-sm sm:text-base mb-4 max-w-xl mx-auto">
           If you discover a security vulnerability or suspect unauthorized activity on your account,
           please contact us immediately.
         </p>
-        <button className="px-6 py-3 bg-accent text-dark-900 font-semibold rounded-lg hover:bg-accent/90 transition-colors">
+        <button className="px-5 py-3 bg-accent text-dark-900 font-semibold rounded-lg hover:bg-accent/90 transition-colors">
           Report Security Issue
         </button>
       </motion.div>

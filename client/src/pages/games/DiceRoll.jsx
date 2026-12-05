@@ -1,360 +1,298 @@
-import { useState, useEffect, useCallback } from 'react';
-import { motion } from 'framer-motion';
-import { FiArrowLeft } from 'react-icons/fi';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { GiPerspectiveDiceSixFacesRandom } from 'react-icons/gi';
-import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import useStore from '../../store/useStore';
 import { useCurrency } from '../../contexts/CurrencyContext';
-import { playDiceRoll, getGameStats } from '../../services/api';
-import { sounds } from '../../utils/sounds';
+import { playDiceRoll, getGameStats, getGameHistory } from '../../services/api';
 import GameResultOverlay from '../../components/GameResultOverlay';
 import usePageTitle from '../../hooks/usePageTitle';
 import GameHistory from '../../components/GameHistory';
-import GameCrossPromo from '../../components/GameCrossPromo';
-import GameLiveFeed from '../../components/GameLiveFeed';
-import BetStepper from '../../components/BetStepper';
 import { isDemoMode, demoDiceRoll } from '../../utils/demoGame';
+import { useGameShell } from '../../components/gameShell/useGameShell';
+import { useGameSound } from '../../components/gameShell/useGameSound';
+import { GameTopRow, GameShell, GameHeaderBar } from '../../components/gameShell/GameShell';
+import GameSidebar from '../../components/gameShell/GameSidebar';
+import SplitLayout from '../../components/gameShell/SplitLayout';
+import DiceStage, { diceStageHeight } from '../../components/dice/DiceStage';
+import DiceControls from '../../components/dice/DiceControls';
 
-const QUICK_AMOUNTS = [5, 10, 50, 100, 500, 1000];
+// Layout follows the shared game-page structure (see CLAUDE.md).
+// This page owns game state and the API call; every child is display / input only.
 
-const DICE_FACES = [
-  { value: 1, dots: ['center'] },
-  { value: 2, dots: ['top-right', 'bottom-left'] },
-  { value: 3, dots: ['top-right', 'center', 'bottom-left'] },
-  { value: 4, dots: ['top-left', 'top-right', 'bottom-left', 'bottom-right'] },
-  { value: 5, dots: ['top-left', 'top-right', 'center', 'bottom-left', 'bottom-right'] },
-  { value: 6, dots: ['top-left', 'top-right', 'mid-left', 'mid-right', 'bottom-left', 'bottom-right'] },
-];
-
-const DOT_POSITIONS = {
-  'top-left': 'top-1.5 left-1.5',
-  'top-right': 'top-1.5 right-1.5',
-  'mid-left': 'top-1/2 -translate-y-1/2 left-1.5',
-  'mid-right': 'top-1/2 -translate-y-1/2 right-1.5',
-  'center': 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2',
-  'bottom-left': 'bottom-1.5 left-1.5',
-  'bottom-right': 'bottom-1.5 right-1.5',
-};
-
-function DiceFace({ value, size = 'w-14 h-14', dotSize = 'w-2.5 h-2.5', color = 'bg-white' }) {
-  const face = DICE_FACES.find(f => f.value === value) || DICE_FACES[0];
-  return (
-    <div className={`${size} rounded-lg bg-dark-700/80 border border-white/10 relative`}>
-      {face.dots.map((pos, i) => (
-        <div key={i} className={`absolute ${DOT_POSITIONS[pos]} ${dotSize} rounded-full ${color}`} />
-      ))}
-    </div>
-  );
-}
+const MULTIPLIER = 5.7;
+const TOSS_MS = 1300; // die tumble (DiceScene runs 1.2s), lands on the server result
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function DiceRoll() {
   usePageTitle('Dice Roll');
 
   const { user, checkAuth } = useStore();
   const { formatCurrency } = useCurrency();
+  const isDemo = isDemoMode(user);
+
+  const shell = useGameShell({ slug: 'dice-roll', title: 'Dice Roll', shareText: `Pick a number, roll the dice and win ${MULTIPLIER}x!` });
+  // sound: one click on every control in the game container (ZzFX), with a mute toggle
+  const { muted, toggleMute } = useGameSound({ storageKey: 'dice_muted', containerRef: shell.shellRef });
+  const [rulesOpen, setRulesOpen] = useState(false);
+
   const [amount, setAmount] = useState('');
   const [prediction, setPrediction] = useState(null);
   const [rolling, setRolling] = useState(false);
+  const [tossing, setTossing] = useState(false); // die is tumbling in 3D
+  const [dieValue, setDieValue] = useState(1);
   const [result, setResult] = useState(null);
   const [showResult, setShowResult] = useState(false);
-  const [animDice, setAnimDice] = useState(1);
   const [stats, setStats] = useState(null);
   const [historyKey, setHistoryKey] = useState(0);
 
-  useEffect(() => {
-    loadData();
-  }, [user]);
+  // this session's rounds (newest first) + saved rounds for the history strip
+  const [session, setSession] = useState([]);
+  const [savedRounds, setSavedRounds] = useState([]);
+  const netRef = useRef(0);
 
-  // Dice animation: cycle through faces while rolling
-  useEffect(() => {
-    if (!rolling) return;
-    const interval = setInterval(() => {
-      setAnimDice(Math.floor(Math.random() * 6) + 1);
-    }, 100);
-    return () => clearInterval(interval);
-  }, [rolling]);
+  // auto-roll
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoRounds, setAutoRounds] = useState(10);
+  const [stopProfit, setStopProfit] = useState('');
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [autoLeft, setAutoLeft] = useState(0);
+  const auto = useRef({ running: false, left: 0 });
 
-  const loadData = async () => {
+
+  const loadData = useCallback(async () => {
     if (!user) return;
     try {
       const statsRes = await getGameStats();
-      const diceStats = (statsRes.data.data || []).find(s => s.game_type === 'dice_roll');
-      setStats(diceStats || null);
-    } catch (err) {
-      // Silently fail
+      setStats((statsRes.data.data || []).find(s => s.game_type === 'dice_roll') || null);
+    } catch {
+      // stats are optional
     }
-  };
+  }, [user]);
 
-  const handleRoll = async () => {
-    if (!prediction) {
-      toast.error('Pick a number');
-      return;
-    }
+  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => () => { auto.current.running = false; }, []);
+
+  // seed the history strip from saved rounds
+  useEffect(() => {
+    if (!user) return undefined;
+    let cancelled = false;
+    getGameHistory(1, 30, 'dice_roll')
+      .then(res => {
+        if (cancelled) return;
+        const bets = res.data.data?.bets || [];
+        setSavedRounds(bets.map(b => ({ id: b.id, value: parseInt(b.result, 10), win: !!b.is_win })));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user, historyKey]);
+
+  // One round on `pick`. Returns true when it completed so auto-roll knows whether to continue.
+  const playRound = async (pick = prediction) => {
+    if (!pick) { toast.error('Pick a number'); return false; }
     const betAmount = parseFloat(amount);
-    if (!betAmount || betAmount <= 0) {
-      toast.error('Enter a valid bet amount');
-      return;
-    }
+    if (!betAmount || betAmount <= 0) { toast.error('Enter a valid bet amount'); return false; }
 
     setRolling(true);
     setResult(null);
-    sounds.click();
-    sounds.dice();
 
     try {
       const res = isDemoMode(user)
-        ? demoDiceRoll(betAmount, prediction)
-        : await playDiceRoll(betAmount, prediction);
-      await new Promise(r => setTimeout(r, 1200));
-
+        ? demoDiceRoll(betAmount, pick)
+        : await playDiceRoll(betAmount, pick);
       const data = res.data.data;
-      setAnimDice(parseInt(data.result));
+      const value = parseInt(data.result, 10);
+
+      // tumble lands on the server result
+      setDieValue(value);
+      setTossing(true);
+      await sleep(TOSS_MS);
+      setTossing(false);
+
+      const delta = data.isWin ? (parseFloat(data.winAmount) || 0) - betAmount : -betAmount;
+      netRef.current += delta;
+      setSession(s => [{ id: `s${Date.now()}`, value, win: !!data.isWin }, ...s].slice(0, 30));
       setResult(data);
-      setShowResult(true);
+      setShowResult(!auto.current.running);
 
       if (!data.isDemo) {
         checkAuth();
         loadData();
         setHistoryKey(k => k + 1);
       }
+      return true;
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to play');
+      return false;
     } finally {
+      setTossing(false);
       setRolling(false);
     }
   };
 
+  const startAuto = async (pick) => {
+    const rounds = autoRounds || Infinity;
+    auto.current = { running: true, left: rounds };
+    setAutoRunning(true);
+    setAutoLeft(autoRounds);
+    const target = parseFloat(stopProfit) || 0;
+    const startNet = netRef.current;
+
+    while (auto.current.running) {
+      const ok = await playRound(pick);
+      if (!ok || !auto.current.running) break;
+      auto.current.left -= 1;
+      setAutoLeft(Number.isFinite(auto.current.left) ? auto.current.left : 0);
+      if (auto.current.left <= 0) break;
+      if (target > 0 && netRef.current - startNet >= target) { toast.success('Profit target reached'); break; }
+      await sleep(900);
+    }
+    auto.current.running = false;
+    setAutoRunning(false);
+  };
+
+  const stopAuto = () => { auto.current.running = false; };
+
+  // Tap-to-bet: tapping a number rolls right away at the current bet
+  // (or starts auto-roll on that number when Auto is on). No extra Roll step.
+  const onPick = (n) => {
+    if (rolling || autoRunning) return;
+    setPrediction(n);
+    if (!autoEnabled) playRound(n); // with Auto on, a tap only selects; Start Auto runs it
+  };
+
   const closeResult = useCallback(() => setShowResult(false), []);
 
-  const winRate = stats ? ((stats.wins / stats.total_bets) * 100).toFixed(1) : '0.0';
+  const winRate = stats && stats.total_bets ? ((stats.wins / stats.total_bets) * 100).toFixed(1) : '0.0';
   const netProfit = stats ? (parseFloat(stats.total_won) - parseFloat(stats.total_wagered)).toFixed(2) : '0.00';
 
-  const displayDice = rolling ? animDice : (result ? parseInt(result.result) : null);
+
+  const stripItems = (isDemo || !user ? session : savedRounds).slice(0, 30);
+
+  const renderHistoryItem = useCallback((bet) => {
+    const details = typeof bet.details === 'string' ? JSON.parse(bet.details) : bet.details;
+    return (
+      <div key={bet.id} className="flex items-center justify-between px-3 py-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className={`w-7 h-7 shrink-0 rounded-lg flex items-center justify-center text-[12px] font-bold ${
+            bet.is_win ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'
+          }`}>
+            {bet.result}
+          </div>
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium text-gray-100 truncate">
+              {formatCurrency(parseFloat(bet.bet_amount))} on {details?.prediction}
+            </p>
+            <p className="text-[11px] text-gray-400 truncate">{new Date(bet.created_at).toLocaleString()}</p>
+          </div>
+        </div>
+        <span className={`text-[13px] font-semibold tabular-nums shrink-0 ${bet.is_win ? 'text-emerald-400' : 'text-rose-400'}`}>
+          {bet.is_win ? `+${formatCurrency(parseFloat(bet.win_amount))}` : `-${formatCurrency(parseFloat(bet.bet_amount))}`}
+        </span>
+      </div>
+    );
+  }, [formatCurrency]);
+
+  // Round pill: result text in green (win) or red (loss); no dot, no border. Newest is larger.
+  const renderPill = (it, i) => (
+    <span
+      key={it.id ?? i}
+      title={`Rolled ${it.value} - ${it.win ? 'win' : 'loss'}`}
+      className={`relative shrink-0 ${i === 0 ? 'w-7 h-7 text-[12px]' : 'w-6 h-6 text-[11px]'} rounded-lg bg-dark-400 font-extrabold tabular-nums flex items-center justify-center ${it.win ? 'text-emerald-400' : 'text-red-400'}`}
+    >
+      {it.value}
+    </span>
+  );
 
   return (
-    <div className="mx-auto">
-      <GameResultOverlay
-        result={result}
-        show={showResult && !rolling}
-        onClose={closeResult}
-        title="dice"
-      />
+    <div className="space-y-3 pb-4">
+      <GameTopRow mode={isDemo ? 'DEMO' : 'LIVE'} shell={shell} />
 
-      <Link to="/games" className="inline-flex items-center gap-2 text-gray-400 hover:text-white mb-4 transition-colors">
-        <FiArrowLeft className="w-4 h-4" />
-        <span className="text-sm">Back to Games</span>
-      </Link>
+      <GameShell shell={shell} Icon={GiPerspectiveDiceSixFacesRandom} title="Dice Roll" scroll>
+        {/* popup lives inside the container so it still shows in full screen; anchors to the stage */}
+        <GameResultOverlay
+          result={result}
+          show={showResult && !rolling && !autoRunning}
+          onClose={closeResult}
+          title="dice"
+        />
 
-      <div className="grid grid-cols-1 md:grid-cols-[2fr_3fr] gap-4">
-        {/* Sidebar: Stats + History (left on md+, below on mobile) */}
-        <div className="md:order-1 order-2 space-y-4">
-          {stats && (
-            <div className="grid grid-cols-3 md:grid-cols-1 gap-3">
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Total Rolls</p>
-                <p className="text-sm font-bold text-white">{stats.total_bets}</p>
-              </div>
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Win Rate</p>
-                <p className="text-sm font-bold text-white">{winRate}%</p>
-              </div>
-              <div className="rounded-lg bg-dark-700/40 border border-white/5 p-3 text-center">
-                <p className="text-xs text-gray-500">Net Profit</p>
-                <p className={`text-sm font-bold ${parseFloat(netProfit) >= 0 ? 'text-accent' : 'text-red-400'}`}>
-                  {parseFloat(netProfit) >= 0 ? '+' : ''}{formatCurrency(netProfit)}
-                </p>
-              </div>
+        <div className="relative">
+          <GameHeaderBar
+            Icon={GiPerspectiveDiceSixFacesRandom}
+            title="Dice Roll"
+            muted={muted}
+            onToggleMute={toggleMute}
+            payouts={[`${MULTIPLIER}x`]}
+            onRules={() => setRulesOpen(o => !o)}
+            balance={user?.balance}
+            balanceTo="/wallet"
+          />
+          {rulesOpen && (
+            <div className="absolute right-2 top-full mt-2 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-xl bg-dark-400 border border-white/10 shadow-2xl p-3 text-xs text-gray-300 space-y-1.5">
+              <p className="text-white font-bold text-sm">How to play</p>
+              <p>1. Set your bet.</p>
+              <p>2. Tap a number from <b>1</b> to <b>6</b>: the die rolls right away.</p>
+              <p>3. If the die lands on your number you win <b className="text-emerald-400">{MULTIPLIER}x</b> your bet.</p>
+              <p>4. <b>Auto-roll</b>: turn it on, tap a number to select it, choose the rounds, then press <b>Start Auto</b>. An optional profit stop ends it early.</p>
+              <p>5. Every result is decided by the server; the die animation only shows it.</p>
+              <p className="text-gray-500">DEMO mode is practice play when your balance is empty.</p>
+              <button type="button" onClick={() => setRulesOpen(false)} className="mt-1 text-accent-300 font-semibold">Got it</button>
             </div>
           )}
-
-          <GameHistory
-            gameType="dice_roll"
-            title="Recent Rolls"
-            refreshKey={historyKey}
-            renderItem={(bet) => {
-              const details = typeof bet.details === 'string' ? JSON.parse(bet.details) : bet.details;
-              return (
-                <div key={bet.id} className="flex items-center justify-between px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold ${
-                      bet.is_win ? 'bg-accent/20 text-accent' : 'bg-red-500/20 text-red-400'
-                    }`}>
-                      {bet.result}
-                    </div>
-                    <div>
-                      <p className="text-sm text-white">
-                        Bet <span className="font-semibold">{formatCurrency(parseFloat(bet.bet_amount))}</span> on{' '}
-                        <span className="font-semibold">{details?.prediction}</span>
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {new Date(bet.created_at).toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                  <span className={`text-sm font-bold ${bet.is_win ? 'text-accent' : 'text-red-400'}`}>
-                    {bet.is_win ? `+${formatCurrency(parseFloat(bet.win_amount))}` : `-${formatCurrency(parseFloat(bet.bet_amount))}`}
-                  </span>
-                </div>
-              );
-            }}
-          />
         </div>
 
-        {/* Game (right on md+, top on mobile) */}
-        <div className="md:order-2 order-1">
-      <div className="rounded-xl p-6 relative">
-        <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-white flex items-center justify-center gap-3">
-            <GiPerspectiveDiceSixFacesRandom className="w-7 h-7 text-blue-400" />
-            Dice Roll
-          </h1>
-          <p className="text-gray-400 text-sm mt-1">Pick a number 1-6, roll the dice, win 5.7x</p>
-        </div>
-
-        <GameLiveFeed />
-
-        {/* Dice Animation */}
-        <div className="flex justify-center mb-8">
-          <motion.div
-            animate={rolling ? {
-              rotate: [0, 360, 720],
-              scale: [1, 1.15, 1],
-            } : {}}
-            transition={{ duration: 1.2, ease: 'easeInOut' }}
-          >
-            <div className={`w-24 h-24 rounded-xl flex items-center justify-center border-4 transition-all duration-300 ${
-              result
-                ? result.isWin
-                  ? 'bg-gradient-to-br from-accent/30 to-green-500/30 border-accent/50'
-                  : 'bg-gradient-to-br from-red-500/30 to-red-700/30 border-red-500/50'
-                : 'bg-gradient-to-br from-blue-500/20 to-cyan-500/20 border-blue-500/30'
-            }`}>
-              {displayDice ? (
-                <DiceFace value={displayDice} size="w-16 h-16" dotSize="w-3 h-3" color={
-                  result ? (result.isWin ? 'bg-accent' : 'bg-red-400') : 'bg-blue-400'
-                } />
-              ) : (
-                <GiPerspectiveDiceSixFacesRandom className="w-12 h-12 text-blue-400" />
-              )}
-            </div>
-          </motion.div>
-        </div>
-
-        {/* Number Selection */}
-        <div className="grid grid-cols-6 gap-2 mb-5">
-          {[1, 2, 3, 4, 5, 6].map(num => (
-            <motion.button
-              key={num}
-              whileTap={{ scale: 0.93 }}
-              onClick={() => { if (!rolling) { setPrediction(num); sounds.tap(); } }}
-              disabled={rolling}
-              className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border-2 transition-all ${
-                prediction === num
-                  ? 'border-blue-400 bg-blue-500/15'
-                  : 'border-white/10 bg-dark-700/40 hover:border-white/20'
-              }`}
-            >
-              <DiceFace
-                value={num}
-                size="w-10 h-10"
-                dotSize="w-1.5 h-1.5"
-                color={prediction === num ? 'bg-blue-400' : 'bg-gray-400'}
-              />
-              <span className={`text-xs font-bold ${prediction === num ? 'text-blue-400' : 'text-gray-500'}`}>
-                {num}
-              </span>
-            </motion.button>
-          ))}
-        </div>
-
-        {/* Bet Amount */}
-        <div className="mb-4 hidden md:block">
-          <label className="text-sm text-gray-400 mb-2 block">Bet Amount</label>
-          <input
-            type="number"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder="Enter amount..."
-            disabled={rolling}
-            className="w-full px-4 py-3 rounded-lg bg-dark-700/60 border border-white/10 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500/50 transition-colors"
-          />
-          <div className="flex flex-wrap gap-2 mt-2">
-            {QUICK_AMOUNTS.map(qa => (
-              <button
-                key={qa}
-                onClick={() => { if (!rolling) { setAmount(String(qa)); sounds.tap(); } }}
-                disabled={rolling}
-                className="px-3 py-1.5 rounded-lg bg-dark-700/60 border border-white/10 text-gray-400 text-xs hover:text-white hover:border-white/20 transition-colors"
-              >
-                {formatCurrency(qa)}
-              </button>
-            ))}
-            <button
-              onClick={() => { if (!rolling && user?.balance) { setAmount(String(Math.floor(user.balance))); sounds.tap(); } }}
-              disabled={rolling}
-              className="px-3 py-1.5 rounded-lg bg-dark-700/60 border border-white/10 text-gray-400 text-xs hover:text-white hover:border-white/20 transition-colors"
-            >
-              MAX
-            </button>
-          </div>
-        </div>
-
-        {/* Potential Win */}
-        <div className="text-center text-sm text-gray-400">
-          Potential win: <span className="text-accent font-bold">{formatCurrency((parseFloat(amount) || 0) * 5.7)}</span>
-        </div>
-
-        {/* Roll Button */}
-            <div className="fixed bottom-0 left-0 right-0 z-30 p-3 pb-4 bg-dark-500/95 backdrop-blur-sm border-t border-white/5 md:static md:p-0 md:bg-transparent md:backdrop-blur-none md:border-0">
-          <div className="md:hidden">
-            <BetStepper amount={amount} setAmount={setAmount} disabled={rolling} />
-          </div>
-          <div className="flex gap-2 mb-2 md:hidden">
-            {QUICK_AMOUNTS.map(qa => (
-              <button
-                key={qa}
-                onClick={() => { if (!rolling) { setAmount(String(qa)); sounds.tap(); } }}
-                disabled={rolling}
-                className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-colors ${amount === String(qa) ? 'bg-accent/20 border-accent/40 text-accent' : 'bg-dark-700/60 border-white/10 text-gray-400 hover:text-white'}`}
-              >
-                {qa}
-              </button>
-            ))}
-            <button
-              onClick={() => { if (!rolling && user?.balance) { setAmount(String(Math.floor(user.balance))); sounds.tap(); } }}
-              disabled={rolling}
-              className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-colors ${user?.balance && amount === String(Math.floor(user.balance)) ? 'bg-accent/20 border-accent/40 text-accent' : 'bg-dark-700/60 border-white/10 text-gray-400 hover:text-white'}`}
-            >
-              MAX
-            </button>
-          </div>
-          <motion.button
-            whileHover={!rolling ? { scale: 1.02 } : {}}
-            whileTap={!rolling ? { scale: 0.98 } : {}}
-            onClick={handleRoll}
-            disabled={rolling || !prediction || !amount}
-            className={`w-full py-4 rounded-xl font-bold text-lg transition-all ${
-              rolling || !prediction || !amount
-                ? 'bg-dark-700/60 border border-white/10 text-gray-500 cursor-not-allowed'
-                : 'btn-premium'
-            }`}
-          >
-            {rolling ? (
-              <span className="flex items-center justify-center gap-2">
-                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Rolling...
-              </span>
-            ) : (
-              'Roll Dice'
-            )}
-          </motion.button>
-        </div>
-      </div>
-        </div>
-      </div>
-      <GameCrossPromo currentGame="dice-roll" />
-        <div className="h-36 md:hidden"></div>
+        <SplitLayout
+          shell={shell}
+          getFull={diceStageHeight}
+          stage={(shrink) => (
+            <DiceStage
+              large={shell.isFullscreen}
+              shrink={shrink}
+              dieValue={dieValue}
+              tossing={tossing}
+              rolling={rolling}
+              result={result}
+            />
+          )}
+          controls={
+            <DiceControls
+              amount={amount}
+              setAmount={setAmount}
+              balance={user?.balance}
+              busy={rolling || autoRunning}
+             
+              prediction={prediction}
+              onPick={onPick}
+              onStopAuto={stopAuto}
+              onStartAuto={() => prediction && !rolling && startAuto(prediction)}
+              autoEnabled={autoEnabled}
+              setAutoEnabled={setAutoEnabled}
+              autoRounds={autoRounds}
+              setAutoRounds={setAutoRounds}
+              stopProfit={stopProfit}
+              setStopProfit={setStopProfit}
+              autoRunning={autoRunning}
+              autoLeft={autoLeft}
+            />
+          }
+          historyItems={stripItems}
+          renderPill={renderPill}
+          activity={
+            <GameSidebar
+              formatCurrency={formatCurrency}
+              roundStatus={rolling ? 'Rolling' : 'Ready'}
+              roundStatusBusy={rolling}
+              myCount={stats?.total_bets ?? 0}
+              myCountLabel="rolls"
+              myStats={stats ? [
+                { label: 'Win rate', value: `${winRate}%` },
+                { label: 'Net', value: `${parseFloat(netProfit) >= 0 ? '+' : ''}${formatCurrency(netProfit)}`, tone: parseFloat(netProfit) >= 0 ? 'text-emerald-400' : 'text-rose-400' },
+              ] : []}
+              myContent={<GameHistory gameType="dice_roll" title="Recent Rolls" refreshKey={historyKey} renderItem={renderHistoryItem} />}
+            />
+          }
+        />
+      </GameShell>
 
     </div>
   );

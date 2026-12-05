@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { FiInfo, FiTarget, FiUsers, FiShield, FiZap, FiGlobe, FiAward, FiHeart } from 'react-icons/fi';
+import { FiInfo, FiTarget, FiUsers, FiShield, FiZap, FiGlobe, FiAward, FiHeart } from '../icons/fi';
 import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
 import { useCurrency } from '../contexts/CurrencyContext';
@@ -38,7 +38,7 @@ const milestones = [
   { year: '2024', title: 'Platform Launch', description: 'NGO Club was founded with a vision to create a fair and transparent number draw platform.' },
   { year: '2024', title: 'Instant Games', description: 'Expanded beyond draws to offer instant games including Coin Flip, Dice Roll, and more.' },
   { year: '2025', title: 'Community Growth', description: 'Reached 50,000+ active users and introduced community voting features.' },
-  { year: '2026', title: 'Investment Platform', description: 'Launched the investment system allowing users to grow their holdings.' },
+  { year: '2026', title: 'Options Trade', description: 'Launched Options Trade: predict a live price Up or Down in seconds.' },
 ];
 
 function About() {
@@ -54,13 +54,13 @@ function About() {
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5 sm:p-6 mb-6"
+        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 sm:p-5 mb-5"
       >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
             <FiTarget className="w-5 h-5 text-accent" />
           </div>
-          <h2 className="text-lg font-bold text-white">Our Mission</h2>
+          <h2 className="text-lg font-semibold text-white">Our Mission</h2>
         </div>
         <p className="text-gray-400 text-sm sm:text-base leading-relaxed">
           NGO Club is a next-generation number draw platform built on the principles of fairness,
@@ -72,7 +72,7 @@ function About() {
       </motion.div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
         {stats.map((stat, index) => (
           <motion.div
             key={stat.label}
@@ -81,7 +81,7 @@ function About() {
             transition={{ delay: index * 0.1 }}
             className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 text-center"
           >
-            <p className="text-xl sm:text-2xl font-bold text-accent">{stat.value}</p>
+            <p className="text-xl sm:text-2xl font-semibold text-accent">{stat.value}</p>
             <p className="text-gray-500 text-xs mt-1">{stat.label}</p>
           </motion.div>
         ))}
@@ -92,9 +92,9 @@ function About() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.15 }}
-        className="mb-6"
+        className="mb-5"
       >
-        <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
           <FiAward className="w-5 h-5 text-accent" /> Our Values
         </h2>
         <div className="grid sm:grid-cols-2 gap-4">
@@ -104,7 +104,7 @@ function About() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 + index * 0.1 }}
-              className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5"
+              className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4"
             >
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
@@ -123,9 +123,9 @@ function About() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.4 }}
-        className="mb-6"
+        className="mb-5"
       >
-        <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
           <FiGlobe className="w-5 h-5 text-accent" /> Our Journey
         </h2>
         <div className="space-y-3">
@@ -138,7 +138,7 @@ function About() {
               className="flex gap-4 bg-dark-800/50 rounded-lg border border-dark-400/30 p-4"
             >
               <div className="flex-shrink-0 w-14 h-14 rounded-lg bg-accent/10 flex items-center justify-center">
-                <span className="text-accent font-bold text-sm">{milestone.year}</span>
+                <span className="text-accent font-semibold text-sm">{milestone.year}</span>
               </div>
               <div>
                 <h3 className="text-white font-semibold text-sm">{milestone.title}</h3>
@@ -154,9 +154,9 @@ function About() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.7 }}
-        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-5 sm:p-6 text-center"
+        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-4 sm:p-5 text-center"
       >
-        <h3 className="text-lg font-bold text-white mb-2">Join the NGO Club Community</h3>
+        <h3 className="text-lg font-semibold text-white mb-2">Join the NGO Club Community</h3>
         <p className="text-gray-400 text-sm sm:text-base max-w-2xl mx-auto">
           Be part of a growing community of players who trust NGO Club for fair, transparent,
           and exciting gaming. Your next win could be just one number away.

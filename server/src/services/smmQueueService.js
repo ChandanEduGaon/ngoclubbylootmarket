@@ -3,7 +3,7 @@ const crypto = require('crypto');
 
 // SMM order queue + single-worker. Decouples Telegram posting from the SMM
 // panel API:
-//   - Producers (predictionService, telegram webhook) call enqueue(...)
+//   - Producers (telegram webhook) call enqueue(...)
 //     after every Telegram post that should get views/reactions.
 //   - This worker loops in the background, picks the oldest `pending` row,
 //     calls smmPanelService.placeSmmOrdersForPost(...), records the
@@ -114,7 +114,7 @@ class SmmQueueService {
     return merged;
   }
 
-  // Producer API — called from predictionService / telegram webhook
+  // Producer API — called from the telegram webhook
   // right after a successful Telegram post, and from the Telegram webhook
   // for posts made directly on the channel. Best-effort: returns the new
   // queue row id, or null on insert failure (we never want a queue write

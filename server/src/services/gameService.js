@@ -372,12 +372,15 @@ class GameService {
     }
   }
 
-  // Dragon Tower: player picks target floors (1-8), each floor is 50/50 survival
-  // Multiplier per floor: 1.94x (3% house edge per floor)
-  static TOWER_MULTIPLIER_BASE = 1.94;
-  static TOWER_MAX_FLOORS = 8;
+  // Limbo: the player picks a target multiplier, the server draws a result multiplier.
+  // P(result >= m) = LIMBO_HOUSE_EDGE / m (same curve as Balloon Pop); win if result >= target,
+  // paying bet x target x WIN_PAYOUT_RATIO. The result is shown up to LIMBO_MAX_RESULT.
+  static LIMBO_HOUSE_EDGE = 0.97;
+  static LIMBO_MIN_TARGET = 1.01;
+  static LIMBO_MAX_TARGET = 100;
+  static LIMBO_MAX_RESULT = 1000;
 
-  async playDragonTower(userId, betAmount, targetFloors) {
+  async playLimbo(userId, betAmount, targetMultiplier) {
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
@@ -388,194 +391,60 @@ class GameService {
       );
       if (users.length === 0) throw new Error('User not found');
 
-      const user = users[0];
-      const currentBalance = parseFloat(user.balance);
+      const currentBalance = parseFloat(users[0].balance);
+      const target = Math.round(targetMultiplier * 100) / 100;
 
       if (betAmount < 1) throw new Error('Minimum bet is 1 Z');
       if (betAmount > 10000) throw new Error('Maximum bet is 10,000 Z');
       if (currentBalance < betAmount) throw new Error('Insufficient balance');
-      if (targetFloors < 1 || targetFloors > GameService.TOWER_MAX_FLOORS) {
-        throw new Error(`Target floors must be 1-${GameService.TOWER_MAX_FLOORS}`);
+      if (!(target >= GameService.LIMBO_MIN_TARGET && target <= GameService.LIMBO_MAX_TARGET)) {
+        throw new Error(`Target must be between ${GameService.LIMBO_MIN_TARGET}x and ${GameService.LIMBO_MAX_TARGET}x`);
       }
 
-      // Simulate climbing: each floor is 50% survival
-      let survivedFloors = 0;
-      for (let i = 0; i < targetFloors; i++) {
-        if (Math.random() < 0.5) {
-          survivedFloors++;
-        } else {
-          break;
-        }
-      }
+      // Inverse CDF, floored to 2 decimals so the shown result decides the round exactly
+      const raw = GameService.LIMBO_HOUSE_EDGE / (1 - Math.random());
+      const result = Math.floor(Math.max(1, Math.min(raw, GameService.LIMBO_MAX_RESULT)) * 100) / 100;
 
-      const isWin = survivedFloors >= targetFloors;
-      const multiplier = isWin
-        ? Math.round(Math.pow(GameService.TOWER_MULTIPLIER_BASE, targetFloors) * 100) / 100
-        : 0;
-      const winAmount = isWin ? Math.floor(betAmount * multiplier * WIN_PAYOUT_RATIO * 100) / 100 : 0;
-      const failedFloor = isWin ? null : survivedFloors + 1;
-
+      const isWin = result >= target;
+      const winAmount = isWin ? Math.floor(betAmount * target * WIN_PAYOUT_RATIO * 100) / 100 : 0;
       const balanceAfterBet = currentBalance - betAmount;
       const finalBalance = isWin ? balanceAfterBet + winAmount : balanceAfterBet;
 
-      await connection.execute(
-        'UPDATE users SET balance = ? WHERE id = ?',
-        [finalBalance, userId]
-      );
+      await connection.execute('UPDATE users SET balance = ? WHERE id = ?', [finalBalance, userId]);
 
-      const resultLabel = isWin ? `${multiplier}x` : 'TRAP!';
-
+      const resultLabel = `${result.toFixed(2)}x`;
       const [betResult] = await connection.execute(
         `INSERT INTO game_bets (user_id, game_type, bet_amount, win_amount, multiplier, result, is_win, details)
-         VALUES (?, 'dragon_tower', ?, ?, ?, ?, ?, ?)`,
-        [userId, betAmount, winAmount, multiplier, resultLabel, isWin,
-         JSON.stringify({ targetFloors, survivedFloors, failedFloor })]
+         VALUES (?, 'limbo', ?, ?, ?, ?, ?, ?)`,
+        [userId, betAmount, winAmount, isWin ? target : 0, resultLabel, isWin, JSON.stringify({ result, target })]
       );
-
       await connection.execute(
         `INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description)
          VALUES (?, 'game_bet', ?, ?, ?, 'game_bet', ?, ?)`,
-        [userId, betAmount, currentBalance, balanceAfterBet, betResult.insertId,
-         `Dragon Tower bet: ${betAmount} Z (${targetFloors} floors)`]
+        [userId, betAmount, currentBalance, balanceAfterBet, betResult.insertId, `Limbo bet: ${betAmount} Z (target ${target}x)`]
       );
-
       if (isWin) {
         await connection.execute(
           `INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description)
            VALUES (?, 'game_win', ?, ?, ?, 'game_bet', ?, ?)`,
-          [userId, winAmount, balanceAfterBet, finalBalance, betResult.insertId,
-           `Dragon Tower win: ${winAmount} Z (${multiplier}x, ${targetFloors}F)`]
+          [userId, winAmount, balanceAfterBet, finalBalance, betResult.insertId, `Limbo win: ${winAmount} Z (${target}x)`]
         );
       }
 
       await connection.commit();
+      if (this.io) this.io.to(`user:${userId}`).emit('balance:update', { balance: finalBalance });
 
-      const responseData = {
+      return {
         betId: betResult.insertId,
         result: resultLabel,
+        resultMultiplier: result,
+        target,
         isWin,
         betAmount,
         winAmount,
-        multiplier,
-        targetFloors,
-        survivedFloors,
-        failedFloor,
-        newBalance: finalBalance
+        multiplier: target,
+        newBalance: finalBalance,
       };
-
-      if (this.io) {
-        this.io.to(`user:${userId}`).emit('balance:update', { balance: finalBalance });
-      }
-
-      return responseData;
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
-  }
-
-  // Ice Field: player picks tiles on a 5-column grid, avoiding traps
-  // Difficulty 1-3 = number of traps per row (out of 5 tiles)
-  static ICE_COLS = 5;
-  static ICE_MAX_ROWS = 5;
-  static ICE_HOUSE_EDGE = 0.97;
-
-  async playIceField(userId, betAmount, difficulty, targetRows) {
-    const connection = await db.getConnection();
-    try {
-      await connection.beginTransaction();
-
-      const [users] = await connection.execute(
-        'SELECT id, balance FROM users WHERE id = ? FOR UPDATE',
-        [userId]
-      );
-      if (users.length === 0) throw new Error('User not found');
-
-      const user = users[0];
-      const currentBalance = parseFloat(user.balance);
-
-      if (betAmount < 1) throw new Error('Minimum bet is 1 Z');
-      if (betAmount > 10000) throw new Error('Maximum bet is 10,000 Z');
-      if (currentBalance < betAmount) throw new Error('Insufficient balance');
-      if (difficulty < 1 || difficulty > 3) throw new Error('Difficulty must be 1-3');
-      if (targetRows < 1 || targetRows > GameService.ICE_MAX_ROWS) throw new Error('Rows must be 1-5');
-
-      const safePerRow = GameService.ICE_COLS - difficulty;
-      const survivalChance = safePerRow / GameService.ICE_COLS;
-
-      let survivedRows = 0;
-      for (let i = 0; i < targetRows; i++) {
-        if (Math.random() < survivalChance) {
-          survivedRows++;
-        } else {
-          break;
-        }
-      }
-
-      const isWin = survivedRows >= targetRows;
-      const multiplierPerRow = (GameService.ICE_COLS / safePerRow) * GameService.ICE_HOUSE_EDGE;
-      const multiplier = isWin
-        ? Math.round(Math.pow(multiplierPerRow, targetRows) * 100) / 100
-        : 0;
-      const winAmount = isWin ? Math.floor(betAmount * multiplier * WIN_PAYOUT_RATIO * 100) / 100 : 0;
-      const failedRow = isWin ? null : survivedRows + 1;
-
-      const balanceAfterBet = currentBalance - betAmount;
-      const finalBalance = isWin ? balanceAfterBet + winAmount : balanceAfterBet;
-
-      await connection.execute(
-        'UPDATE users SET balance = ? WHERE id = ?',
-        [finalBalance, userId]
-      );
-
-      const resultLabel = isWin ? `${multiplier}x` : 'CRACK!';
-
-      const [betResult] = await connection.execute(
-        `INSERT INTO game_bets (user_id, game_type, bet_amount, win_amount, multiplier, result, is_win, details)
-         VALUES (?, 'ice_field', ?, ?, ?, ?, ?, ?)`,
-        [userId, betAmount, winAmount, multiplier, resultLabel, isWin,
-         JSON.stringify({ difficulty, targetRows, survivedRows, failedRow })]
-      );
-
-      await connection.execute(
-        `INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description)
-         VALUES (?, 'game_bet', ?, ?, ?, 'game_bet', ?, ?)`,
-        [userId, betAmount, currentBalance, balanceAfterBet, betResult.insertId,
-         `Ice Field bet: ${betAmount} Z (${targetRows} rows, difficulty ${difficulty})`]
-      );
-
-      if (isWin) {
-        await connection.execute(
-          `INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description)
-           VALUES (?, 'game_win', ?, ?, ?, 'game_bet', ?, ?)`,
-          [userId, winAmount, balanceAfterBet, finalBalance, betResult.insertId,
-           `Ice Field win: ${winAmount} Z (${multiplier}x)`]
-        );
-      }
-
-      await connection.commit();
-
-      const responseData = {
-        betId: betResult.insertId,
-        result: resultLabel,
-        isWin,
-        betAmount,
-        winAmount,
-        multiplier,
-        difficulty,
-        targetRows,
-        survivedRows,
-        failedRow,
-        newBalance: finalBalance
-      };
-
-      if (this.io) {
-        this.io.to(`user:${userId}`).emit('balance:update', { balance: finalBalance });
-      }
-
-      return responseData;
     } catch (error) {
       await connection.rollback();
       throw error;
@@ -765,91 +634,6 @@ class GameService {
         betAmount,
         winAmount,
         multiplier,
-        newBalance: finalBalance
-      };
-
-      if (this.io) {
-        this.io.to(`user:${userId}`).emit('balance:update', { balance: finalBalance });
-      }
-
-      return responseData;
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
-  }
-
-  // Fuse: same mechanic as Balloon Pop but with fuse/dynamite theme
-  static FUSE_HOUSE_EDGE = 0.97;
-
-  async playFuse(userId, betAmount, cashoutMultiplier) {
-    const connection = await db.getConnection();
-    try {
-      await connection.beginTransaction();
-
-      const [users] = await connection.execute(
-        'SELECT id, balance FROM users WHERE id = ? FOR UPDATE',
-        [userId]
-      );
-      if (users.length === 0) throw new Error('User not found');
-
-      const user = users[0];
-      const currentBalance = parseFloat(user.balance);
-
-      if (betAmount < 1) throw new Error('Minimum bet is 1 Z');
-      if (betAmount > 10000) throw new Error('Maximum bet is 10,000 Z');
-      if (currentBalance < betAmount) throw new Error('Insufficient balance');
-      if (cashoutMultiplier < 1.1 || cashoutMultiplier > 50) throw new Error('Cut point must be between 1.1x and 50x');
-
-      const rawBoom = GameService.FUSE_HOUSE_EDGE / (1 - Math.random());
-      const boomPoint = Math.round(Math.max(1.0, Math.min(rawBoom, 100)) * 100) / 100;
-
-      const isWin = cashoutMultiplier <= boomPoint;
-      const multiplier = isWin ? cashoutMultiplier : 0;
-      const winAmount = isWin ? Math.floor(betAmount * cashoutMultiplier * WIN_PAYOUT_RATIO * 100) / 100 : 0;
-
-      const balanceAfterBet = currentBalance - betAmount;
-      const finalBalance = isWin ? balanceAfterBet + winAmount : balanceAfterBet;
-
-      await connection.execute('UPDATE users SET balance = ? WHERE id = ?', [finalBalance, userId]);
-
-      const resultLabel = isWin ? `${cashoutMultiplier}x` : 'BOOM!';
-
-      const [betResult] = await connection.execute(
-        `INSERT INTO game_bets (user_id, game_type, bet_amount, win_amount, multiplier, result, is_win, details)
-         VALUES (?, 'fuse', ?, ?, ?, ?, ?, ?)`,
-        [userId, betAmount, winAmount, multiplier, resultLabel, isWin,
-         JSON.stringify({ boomPoint, cashoutMultiplier })]
-      );
-
-      await connection.execute(
-        `INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description)
-         VALUES (?, 'game_bet', ?, ?, ?, 'game_bet', ?, ?)`,
-        [userId, betAmount, currentBalance, balanceAfterBet, betResult.insertId,
-         `Fuse bet: ${betAmount} Z (cut at ${cashoutMultiplier}x)`]
-      );
-
-      if (isWin) {
-        await connection.execute(
-          `INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description)
-           VALUES (?, 'game_win', ?, ?, ?, 'game_bet', ?, ?)`,
-          [userId, winAmount, balanceAfterBet, finalBalance, betResult.insertId,
-           `Fuse win: ${winAmount} Z (${cashoutMultiplier}x)`]
-        );
-      }
-
-      await connection.commit();
-
-      const responseData = {
-        betId: betResult.insertId,
-        result: resultLabel,
-        isWin,
-        betAmount,
-        winAmount,
-        multiplier: cashoutMultiplier,
-        boomPoint,
         newBalance: finalBalance
       };
 

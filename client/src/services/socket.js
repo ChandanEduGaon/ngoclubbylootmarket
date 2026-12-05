@@ -10,10 +10,19 @@ class SocketService {
   }
 
   connect(token = null) {
-    if (this.socket?.connected) {
+    if (this.socket) {
+      // Same socket object, so every page's listeners stay attached. If the
+      // login changed (signed in / out), re-handshake with the new token so
+      // the server puts this socket in the right per-user room.
+      if ((this.token || null) !== (token || null)) {
+        this.token = token || null;
+        this.socket.auth = { token };
+        this.socket.disconnect().connect();
+      }
       return this.socket;
     }
 
+    this.token = token || null;
     this.socket = io(SOCKET_URL, {
       auth: { token },
       transports: ['websocket', 'polling'],
@@ -196,37 +205,6 @@ class SocketService {
     return () => this.socket.off('notification:new', callback);
   }
 
-  // Shuffle Card events
-  onShuffleRoundState(callback) {
-    if (!this.socket) return;
-    this.socket.on('shuffle:round:state', callback);
-    return () => this.socket.off('shuffle:round:state', callback);
-  }
-
-  onShuffleRoundOpen(callback) {
-    if (!this.socket) return;
-    this.socket.on('shuffle:round:open', callback);
-    return () => this.socket.off('shuffle:round:open', callback);
-  }
-
-  onShuffleRoundLock(callback) {
-    if (!this.socket) return;
-    this.socket.on('shuffle:round:lock', callback);
-    return () => this.socket.off('shuffle:round:lock', callback);
-  }
-
-  onShuffleRoundResult(callback) {
-    if (!this.socket) return;
-    this.socket.on('shuffle:round:result', callback);
-    return () => this.socket.off('shuffle:round:result', callback);
-  }
-
-  onShuffleRoundSettled(callback) {
-    if (!this.socket) return;
-    this.socket.on('shuffle:round:settled', callback);
-    return () => this.socket.off('shuffle:round:settled', callback);
-  }
-
   // Mutka King events
   onMutkaRoundState(callback) {
     if (!this.socket) return;
@@ -297,6 +275,24 @@ class SocketService {
 
   getSocket() {
     return this.socket;
+  }
+
+  // ── Generic helpers (used by the Sky Jet crash game) ──
+  // ensure(): reuse the app's socket; only create one if none exists yet
+  // (connect() would open a second socket while the first is still connecting).
+  ensure() {
+    if (!this.socket) this.connect(localStorage.getItem('token'));
+    return this.socket;
+  }
+
+  on(event, callback) {
+    const s = this.ensure();
+    s.on(event, callback);
+    return () => s.off(event, callback);
+  }
+
+  emit(event, payload) {
+    this.ensure().emit(event, payload);
   }
 }
 

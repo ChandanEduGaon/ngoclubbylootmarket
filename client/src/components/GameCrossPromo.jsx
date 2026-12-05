@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiChevronRight, FiTrendingUp, FiPlay, FiZap, FiStar, FiTarget, FiLayers, FiGrid, FiCrosshair, FiGift, FiAlertTriangle } from 'react-icons/fi';
+import { FiChevronRight, FiTrendingUp, FiPlay, FiZap, FiStar, FiTarget, FiLayers, FiGrid, FiCrosshair, FiGift, FiAlertTriangle } from '../icons/fi';
 import { GiTwoCoins } from 'react-icons/gi';
 import { getNumbers } from '../services/api';
 import { useCurrency } from '../contexts/CurrencyContext';
@@ -11,11 +11,8 @@ const ALL_GAMES = [
   { name: 'Dice Roll', key: 'dice-roll', icon: FiZap, maxWin: '5.7x', color: 'from-blue-500/20 to-cyan-500/20', border: 'border-blue-500/30', iconColor: 'text-blue-400' },
   { name: 'Lucky Spin', key: 'lucky-spin', icon: FiStar, maxWin: '10x', color: 'from-purple-500/20 to-pink-500/20', border: 'border-purple-500/30', iconColor: 'text-purple-400' },
   { name: 'Balloon Pop', key: 'balloon-pop', icon: FiTarget, maxWin: '50x', color: 'from-red-500/20 to-pink-500/20', border: 'border-red-500/30', iconColor: 'text-red-400' },
-  { name: 'Dragon Tower', key: 'dragon-tower', icon: FiLayers, maxWin: '200x', color: 'from-amber-500/20 to-orange-500/20', border: 'border-amber-500/30', iconColor: 'text-amber-400' },
-  { name: 'Ice Field', key: 'ice-field', icon: FiGrid, maxWin: '84x', color: 'from-cyan-500/20 to-blue-500/20', border: 'border-cyan-500/30', iconColor: 'text-cyan-400' },
   { name: 'Arrow Roulette', key: 'arrow-roulette', icon: FiCrosshair, maxWin: '10x', color: 'from-red-500/20 to-orange-500/20', border: 'border-red-500/30', iconColor: 'text-red-400' },
   { name: 'Egg Hatch', key: 'egg-hatch', icon: FiGift, maxWin: '15x', color: 'from-amber-500/20 to-yellow-500/20', border: 'border-amber-500/30', iconColor: 'text-amber-400' },
-  { name: 'Fuse', key: 'fuse', icon: FiAlertTriangle, maxWin: '50x', color: 'from-orange-500/20 to-red-500/20', border: 'border-orange-500/30', iconColor: 'text-orange-400' },
 ];
 
 function GameCrossPromo({ currentGame }) {

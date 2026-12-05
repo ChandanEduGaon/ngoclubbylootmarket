@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { FiMail, FiMessageSquare, FiClock, FiMapPin, FiSend, FiHelpCircle, FiAlertCircle, FiDollarSign, FiShield } from 'react-icons/fi';
+import { FiMail, FiMessageSquare, FiClock, FiMapPin, FiSend, FiHelpCircle, FiAlertCircle, FiDollarSign, FiShield } from '../icons/fi';
 import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
 import toast from 'react-hot-toast';
@@ -61,14 +61,14 @@ function Contact() {
       <PageHeader icon={FiMail} title="Contact Us" description="We're here to help" />
 
       {/* Contact Methods */}
-      <div className="grid sm:grid-cols-3 gap-4 mb-8">
+      <div className="grid sm:grid-cols-3 gap-4 mb-6">
         {contactMethods.map((method, index) => (
           <motion.div
             key={method.title}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.1 }}
-            className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5 text-center"
+            className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 text-center"
           >
             <div className="w-12 h-12 rounded-lg bg-accent/10 flex items-center justify-center mx-auto mb-3">
               <method.icon className="w-6 h-6 text-accent" />
@@ -85,10 +85,10 @@ function Contact() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3 }}
-        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5 sm:p-6 mb-8"
+        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 sm:p-5 mb-6"
       >
-        <h2 className="text-lg font-bold text-white mb-1">Send us a message</h2>
-        <p className="text-gray-500 text-sm mb-5">Fill out the form below and we'll respond as soon as possible.</p>
+        <h2 className="text-lg font-semibold text-white mb-1">Send us a message</h2>
+        <p className="text-gray-500 text-sm mb-4">Fill out the form below and we'll respond as soon as possible.</p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-4">
@@ -149,7 +149,7 @@ function Contact() {
           <button
             type="submit"
             disabled={sending}
-            className="flex items-center gap-2 px-6 py-3 bg-accent text-dark-900 font-semibold rounded-lg hover:bg-accent/90 transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-5 py-3 bg-accent text-dark-900 font-semibold rounded-lg hover:bg-accent/90 transition-colors disabled:opacity-50"
           >
             <FiSend className="w-4 h-4" />
             {sending ? 'Sending...' : 'Send Message'}
@@ -162,7 +162,7 @@ function Contact() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.4 }}
-        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-5 sm:p-6"
+        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-4 sm:p-5"
       >
         <div className="flex items-center gap-3 mb-3">
           <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">

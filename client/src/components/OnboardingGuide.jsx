@@ -8,8 +8,9 @@ import {
   FiShoppingCart,
   FiHeart,
   FiAward,
-} from "react-icons/fi";
-import { GiTwoCoins, GiTrophy } from "react-icons/gi";
+} from "../icons/fi";
+import { GiTrophy } from "react-icons/gi";
+import BrandLogo from "./BrandLogo";
 
 const ONBOARDING_KEY = "loot_onboarding_completed";
 
@@ -20,7 +21,7 @@ const steps = [
     subtitle: "Your chance to win big",
     description:
       "NGO Club is a lottery platform where you can buy 7-digit numbers, vote for your favorites, and win prizes when your numbers match the revealed winning number.",
-    icon: GiTwoCoins,
+    logo: true,
     iconBg: "bg-accent/20",
     iconColor: "text-accent",
     tips: [
@@ -219,7 +220,11 @@ function OnboardingGuide({ onComplete }) {
                     transition={{ delay: 0.1, type: "spring" }}
                     className={`w-20 h-20 mx-auto rounded-2xl ${step.iconBg} flex items-center justify-center mb-5`}
                   >
-                    <IconComponent className={`w-10 h-10 ${step.iconColor}`} />
+                    {step.logo ? (
+                      <BrandLogo size={80} rounded="rounded-2xl" />
+                    ) : (
+                      <IconComponent className={`w-10 h-10 ${step.iconColor}`} />
+                    )}
                   </motion.div>
 
                   {/* Title */}

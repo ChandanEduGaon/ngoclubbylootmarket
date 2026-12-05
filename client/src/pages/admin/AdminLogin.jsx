@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiMail, FiLock, FiShield } from 'react-icons/fi';
-import { GiTwoCoins } from 'react-icons/gi';
+import BrandLogo from '../../components/BrandLogo';
 import toast from 'react-hot-toast';
 import * as api from '../../services/api';
 import useStore from '../../store/useStore';
@@ -54,9 +54,7 @@ function AdminLogin() {
       >
         {/* Logo */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-lg bg-red-500 mb-4">
-            <FiShield className="w-8 h-8 text-white" />
-          </div>
+          <BrandLogo size={64} className="mx-auto mb-4" />
           <h1 className="text-3xl font-bold text-white mb-2">Admin Panel</h1>
           <p className="text-gray-500">Restricted access</p>
         </div>

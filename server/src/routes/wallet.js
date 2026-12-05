@@ -3,22 +3,8 @@ const bcrypt = require('bcryptjs');
 const { body, validationResult } = require('express-validator');
 const db = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
-const { createDepositLink, bridgeConfigured } = require('../lib/mentraClient');
 
 const router = express.Router();
-
-// Read the master Razorpay switch from the settings table (default OFF). When ON, deposits
-// are routed through Mentra → Razorpay instead of the manual UPI/bank/crypto flow.
-async function isRazorpayEnabled() {
-  try {
-    const [rows] = await db.pool.query(
-      "SELECT setting_value FROM settings WHERE setting_key = 'razorpay_enabled' LIMIT 1"
-    );
-    return rows.length > 0 && String(rows[0].setting_value).toLowerCase() === 'true';
-  } catch (_) {
-    return false;
-  }
-}
 
 // Lifetime completed-deposit threshold (in INR) below which withdrawals are
 // blocked. Backend-only gate — the frontend has no UI for it; the user only
@@ -310,609 +296,169 @@ router.delete('/payment-methods/:id', async (req, res) => {
   }
 });
 
-// ============ ZYNK PACKAGES & CHECKOUT ============
+// ============ DEPOSITS (amount-based, manual) ============
+//
+// All deposit logic lives in services/depositService.js. These routes only
+// validate input, call the service and shape the response. The amount options
+// (presets, min, max) and the receiving accounts are set by the admin; the
+// client never decides an order's status, and its amount is re-validated here.
 
-// Get available packages
-router.get('/packages', async (req, res) => {
-  try {
-    const [packages] = await db.pool.query(
-      'SELECT * FROM zynk_packages WHERE is_active = TRUE ORDER BY price ASC'
-    );
-    res.json({ success: true, data: packages });
-  } catch (error) {
-    console.error('Get packages error:', error);
-    res.status(500).json({ success: false, message: 'Failed to get packages' });
+function depositService(req) {
+  return req.app.get('depositService');
+}
+
+function sendDepositError(res, err, fallback) {
+  if (err && err.httpStatus) {
+    return res.status(err.httpStatus).json({ success: false, message: err.message, code: err.code });
   }
-});
+  console.error(fallback, err);
+  return res.status(500).json({ success: false, message: fallback });
+}
 
-// Get payment settings (randomly select from active payment accounts)
-router.get('/payment-settings', async (req, res) => {
+// Optional client-generated key so a retried submit returns the same deposit.
+function idempotencyKey(req) {
+  const k = String(req.get('Idempotency-Key') || '').trim();
+  return /^[A-Za-z0-9_-]{8,64}$/.test(k) ? k : null;
+}
+
+// Everything the deposit screens need: the admin's amount options and one
+// receiving account per method (weighted by priority, so load spreads out).
+router.get('/deposit-config', async (req, res) => {
   try {
-    const razorpayEnabled = await isRazorpayEnabled();
+    const options = await depositService(req).getConfig();
 
-    // Get all active payment accounts grouped by type
     const [accounts] = await db.pool.query(
       `SELECT * FROM payment_accounts
-       WHERE is_active = TRUE
-       AND (daily_limit IS NULL OR daily_used < daily_limit)
-       ORDER BY type, priority DESC`
+        WHERE is_active = TRUE
+          AND (daily_limit IS NULL OR daily_used < daily_limit)
+        ORDER BY type, priority DESC`
     );
 
-    // Helper function to select account based on priority (weighted random)
-    const selectAccount = (typeAccounts) => {
-      if (typeAccounts.length === 0) return null;
-      if (typeAccounts.length === 1) return typeAccounts[0];
-
-      // Calculate total priority weight
-      const totalWeight = typeAccounts.reduce((sum, acc) => sum + (acc.priority || 1), 0);
-      let random = Math.random() * totalWeight;
-
-      for (const acc of typeAccounts) {
-        random -= (acc.priority || 1);
-        if (random <= 0) return acc;
+    const pick = (type) => {
+      const list = accounts.filter((a) => a.type === type);
+      if (list.length <= 1) return list[0] || null;
+      const total = list.reduce((sum, a) => sum + (a.priority || 1), 0);
+      let r = Math.random() * total;
+      for (const a of list) {
+        r -= (a.priority || 1);
+        if (r <= 0) return a;
       }
-      return typeAccounts[0]; // Fallback
+      return list[0];
     };
 
-    // Group accounts by type
-    const grouped = {
-      upi: accounts.filter(a => a.type === 'upi'),
-      bank: accounts.filter(a => a.type === 'bank'),
-      crypto_btc: accounts.filter(a => a.type === 'crypto_btc'),
-      crypto_eth: accounts.filter(a => a.type === 'crypto_eth'),
-      crypto_usdt: accounts.filter(a => a.type === 'crypto_usdt')
-    };
-
-    // Select one account per type
-    const selectedUpi = selectAccount(grouped.upi);
-    const selectedBank = selectAccount(grouped.bank);
-    const selectedBtc = selectAccount(grouped.crypto_btc);
-    const selectedEth = selectAccount(grouped.crypto_eth);
-    const selectedUsdt = selectAccount(grouped.crypto_usdt);
+    const upi = pick('upi');
+    const bank = pick('bank');
+    const btc = pick('crypto_btc');
+    const eth = pick('crypto_eth');
+    const usdt = pick('crypto_usdt');
 
     res.json({
       success: true,
       data: {
-        upi: selectedUpi ? {
-          id: selectedUpi.upi_id || '',
-          name: selectedUpi.upi_name || selectedUpi.label || 'NGO Club Lottery',
-          accountId: selectedUpi.id
-        } : { id: '', name: '', accountId: null },
-        bank: selectedBank ? {
-          name: selectedBank.bank_name || '',
-          account: selectedBank.bank_account || '',
-          ifsc: selectedBank.bank_ifsc || '',
-          holder: selectedBank.bank_holder || '',
-          accountId: selectedBank.id
-        } : { name: '', account: '', ifsc: '', holder: '', accountId: null },
-        crypto: {
-          btc: selectedBtc ? { address: selectedBtc.wallet_address || '', network: selectedBtc.wallet_network || 'BTC', accountId: selectedBtc.id } : { address: '', network: '', accountId: null },
-          eth: selectedEth ? { address: selectedEth.wallet_address || '', network: selectedEth.wallet_network || 'ERC20', accountId: selectedEth.id } : { address: '', network: '', accountId: null },
-          usdt: selectedUsdt ? { address: selectedUsdt.wallet_address || '', network: selectedUsdt.wallet_network || 'TRC20', accountId: selectedUsdt.id } : { address: '', network: '', accountId: null }
+        ...options, // minAmount, maxAmount, presets
+        methods: {
+          upi: upi ? { accountId: upi.id, id: upi.upi_id || '', name: upi.upi_name || upi.label || '' } : null,
+          bank: bank ? {
+            accountId: bank.id,
+            name: bank.bank_name || '',
+            account: bank.bank_account || '',
+            ifsc: bank.bank_ifsc || '',
+            holder: bank.bank_holder || '',
+          } : null,
+          crypto_btc: btc ? { accountId: btc.id, address: btc.wallet_address || '', network: btc.wallet_network || 'BTC' } : null,
+          crypto_eth: eth ? { accountId: eth.id, address: eth.wallet_address || '', network: eth.wallet_network || 'ERC20' } : null,
+          crypto_usdt: usdt ? { accountId: usdt.id, address: usdt.wallet_address || '', network: usdt.wallet_network || 'TRC20' } : null,
         },
-        // Master Razorpay switch — when true the frontend hides the manual methods and
-        // offers a single "Pay with Razorpay" flow (deposits go through Mentra).
-        razorpayEnabled,
-        // Include available types for UI
-        availableTypes: {
-          upi: grouped.upi.length > 0,
-          bank: grouped.bank.length > 0,
-          crypto_btc: grouped.crypto_btc.length > 0,
-          crypto_eth: grouped.crypto_eth.length > 0,
-          crypto_usdt: grouped.crypto_usdt.length > 0
-        }
-      }
+      },
     });
   } catch (error) {
-    console.error('Get payment settings error:', error);
-    res.status(500).json({ success: false, message: 'Failed to get payment settings' });
+    sendDepositError(res, error, 'Failed to load deposit options');
   }
 });
 
-// Create checkout order (with payment proof - requires admin approval)
-router.post('/checkout', [
-  body('package_id').isInt({ min: 1 }),
-  body('payment_method').isIn(['upi', 'bank', 'crypto_btc', 'crypto_eth', 'crypto_usdt']),
-  body('payment_account_id').optional().isInt({ min: 1 }),
-  body('payment_reference').optional().isString().isLength({ max: 100 }),
-  body('payment_note').optional().isString().isLength({ max: 500 })
+// Submit a deposit: the user has paid `amount` to the shown account and sends
+// the reference (UTR / TxID). It waits for admin verification.
+router.post('/deposit', [
+  body('amount').isInt({ min: 1 }).withMessage('Enter a whole amount').toInt(),
+  body('payment_method').isIn(['upi', 'bank', 'crypto_btc', 'crypto_eth', 'crypto_usdt']).withMessage('Choose a payment method'),
+  body('payment_account_id').optional({ nullable: true }).isInt({ min: 1 }).toInt(),
+  body('payment_reference').isString().trim().isLength({ min: 4, max: 100 }).withMessage('Enter a valid payment reference'),
 ], async (req, res) => {
-  const connection = await db.getConnection();
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ success: false, message: errors.array()[0].msg, errors: errors.array() });
+  }
 
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ success: false, errors: errors.array() });
-    }
-
-    const { package_id, payment_method, payment_account_id, payment_reference, payment_note } = req.body;
-
-    await connection.beginTransaction();
-
-    // Get package details
-    const [packages] = await connection.execute(
-      'SELECT * FROM zynk_packages WHERE id = ? AND is_active = TRUE',
-      [package_id]
-    );
-
-    if (packages.length === 0) {
-      await connection.rollback();
-      return res.status(404).json({ success: false, message: 'Package not found' });
-    }
-
-    const pkg = packages[0];
-    const bonusAmount = Math.floor(pkg.zynk_amount * pkg.bonus_percent / 100);
-    const totalZynk = pkg.zynk_amount + bonusAmount;
-
-    // Check for existing pending order for same package
-    const [existingOrders] = await connection.execute(
-      `SELECT id FROM zynk_orders
-       WHERE user_id = ? AND package_id = ? AND status IN ('pending', 'awaiting_approval')
-       AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)`,
-      [req.user.id, package_id]
-    );
-
-    if (existingOrders.length > 0) {
-      await connection.rollback();
-      return res.status(400).json({
-        success: false,
-        message: 'You already have a pending order for this package. Please wait for it to be processed.'
-      });
-    }
-
-    // Update payment account usage if provided
-    if (payment_account_id) {
-      await connection.execute(
-        `UPDATE payment_accounts
-         SET usage_count = usage_count + 1, daily_used = daily_used + ?, last_used_at = NOW()
-         WHERE id = ?`,
-        [pkg.price, payment_account_id]
-      );
-    }
-
-    // Create order awaiting approval. payment_currency is always INR now and
-    // payment_amount mirrors the package price, so we just hardcode them so
-    // existing DB columns keep getting populated without a migration.
-    const [orderResult] = await connection.execute(
-      `INSERT INTO zynk_orders
-       (user_id, package_id, zynk_amount, bonus_amount, price, payment_currency, payment_amount, payment_method, payment_account_id, payment_reference, payment_note, status)
-       VALUES (?, ?, ?, ?, ?, 'INR', ?, ?, ?, ?, ?, 'awaiting_approval')`,
-      [req.user.id, package_id, pkg.zynk_amount, bonusAmount, pkg.price, pkg.price, payment_method, payment_account_id || null, payment_reference || null, payment_note || null]
-    );
-
-    await connection.commit();
-
-    // Fetch username for notification
-    const [userRows] = await db.pool.query('SELECT username FROM users WHERE id = ?', [req.user.id]);
-    const username = userRows[0]?.username || 'Unknown';
-
-    // Notify admin via socket
-    const io = req.app.get('io');
-    if (io) {
-      io.to('order:admin').emit('order:new', {
-        id: orderResult.insertId,
-        userId: req.user.id,
-        username,
-        package: pkg.name,
-        zynkAmount: pkg.zynk_amount,
-        bonusAmount,
-        totalZynk,
-        price: parseFloat(pkg.price),
-        paymentMethod: payment_method,
-        paymentCurrency: 'INR',
-        paymentAmount: pkg.price,
-        paymentReference: payment_reference || null,
-        status: 'awaiting_approval',
-        createdAt: new Date().toISOString(),
-      });
-    }
-
-    // Dashboard channel notification — fire-and-forget. Fires at request
-    // create time, NOT on admin approval/rejection.
-    const telegramDashService = req.app.get('telegramDashService');
-    if (telegramDashService) {
-      db.pool.query('SELECT id, username, email, phone FROM users WHERE id = ?', [req.user.id])
-        .then(([rows]) => {
-          if (rows[0]) {
-            telegramDashService.notifyDeposit({
-              user: rows[0],
-              amount: pkg.zynk_amount,
-              bonusAmount,
-              packageName: pkg.name,
-              priceLabel: `${parseFloat(pkg.price)} INR`,
-              paymentMethod: payment_method,
-              paymentCurrency: 'INR',
-              paymentAmount: pkg.price,
-              paymentReference: payment_reference || null,
-              orderId: orderResult.insertId,
-              source: '/wallet/checkout',
-              status: 'awaiting_approval',
-            }).catch(() => {});
-          }
-        })
-        .catch(() => {});
-    }
+    const { amount, payment_method, payment_account_id, payment_reference } = req.body;
+    const { order } = await depositService(req).createDeposit({
+      userId: req.user.id,
+      amount,
+      method: payment_method,
+      accountId: payment_account_id || null,
+      reference: payment_reference,
+      idempotencyKey: idempotencyKey(req),
+    });
 
     res.json({
       success: true,
-      message: 'Order submitted! Your order is awaiting admin approval.',
-      data: {
-        orderId: orderResult.insertId,
-        package: pkg.name,
-        zynkAmount: pkg.zynk_amount,
-        bonusAmount,
-        totalZynk,
-        price: parseFloat(pkg.price),
-        status: 'awaiting_approval'
-      }
+      message: 'Deposit submitted! It is awaiting verification.',
+      data: { depositId: order.id, amount: Number(order.zynk_amount), status: order.status },
     });
   } catch (error) {
-    await connection.rollback();
-    console.error('Checkout error:', error);
-    res.status(500).json({ success: false, message: 'Failed to create order' });
-  } finally {
-    connection.release();
+    sendDepositError(res, error, 'Failed to submit deposit');
   }
 });
 
-// Get user's orders
-router.get('/orders', async (req, res) => {
+// The user's deposits, newest first.
+router.get('/deposits', async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = 10;
     const offset = (page - 1) * limit;
 
-    const [orders] = await db.pool.query(
-      `SELECT o.*, p.name as package_name
-       FROM zynk_orders o
-       LEFT JOIN zynk_packages p ON o.package_id = p.id
-       WHERE o.user_id = ?
-       ORDER BY o.created_at DESC
-       LIMIT ? OFFSET ?`,
+    const [deposits] = await db.pool.query(
+      `SELECT id, zynk_amount, bonus_amount, payment_method, payment_reference,
+              status, failure_reason, admin_note, created_at, completed_at
+         FROM zynk_orders
+        WHERE user_id = ?
+        ORDER BY created_at DESC
+        LIMIT ? OFFSET ?`,
       [req.user.id, limit, offset]
     );
 
     const [[{ total }]] = await db.pool.query(
-      'SELECT COUNT(*) as total FROM zynk_orders WHERE user_id = ?',
+      'SELECT COUNT(*) AS total FROM zynk_orders WHERE user_id = ?',
       [req.user.id]
     );
 
     res.json({
       success: true,
       data: {
-        orders,
-        pagination: {
-          page,
-          limit,
-          total,
-          pages: Math.ceil(total / limit)
-        }
-      }
+        deposits,
+        pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+      },
     });
   } catch (error) {
-    console.error('Get orders error:', error);
-    res.status(500).json({ success: false, message: 'Failed to get orders' });
+    console.error('Get deposits error:', error);
+    res.status(500).json({ success: false, message: 'Failed to get deposits' });
   }
 });
 
-// Cancel pending order (user can cancel before admin processes)
-router.post('/orders/:orderId/cancel', async (req, res) => {
+// Cancel a deposit the admin hasn't processed yet.
+router.post('/deposits/:id/cancel', async (req, res) => {
   try {
-    const [orders] = await db.pool.query(
-      `SELECT * FROM zynk_orders WHERE id = ? AND user_id = ? AND status IN ('pending', 'awaiting_approval')`,
-      [req.params.orderId, req.user.id]
-    );
-
-    if (orders.length === 0) {
-      return res.status(404).json({ success: false, message: 'Order not found or cannot be cancelled' });
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid deposit id' });
     }
-
-    await db.pool.query(
-      `UPDATE zynk_orders SET status = 'failed', admin_note = 'Cancelled by user' WHERE id = ?`,
-      [req.params.orderId]
-    );
-
-    res.json({ success: true, message: 'Order cancelled' });
+    const { changed } = await depositService(req).cancelByUser(id, req.user.id);
+    if (!changed) {
+      return res.status(404).json({ success: false, message: 'Deposit not found or cannot be cancelled' });
+    }
+    res.json({ success: true, message: 'Deposit cancelled' });
   } catch (error) {
-    console.error('Cancel order error:', error);
-    res.status(500).json({ success: false, message: 'Failed to cancel order' });
-  }
-});
-
-// Legacy: Buy Zynk package (kept for backwards compatibility - creates pending order)
-router.post('/buy-zynk', [
-  body('package_id').isInt({ min: 1 })
-], async (req, res) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ success: false, errors: errors.array() });
-    }
-
-    const { package_id } = req.body;
-
-    const [packages] = await db.pool.query(
-      'SELECT * FROM zynk_packages WHERE id = ? AND is_active = TRUE',
-      [package_id]
-    );
-
-    if (packages.length === 0) {
-      return res.status(404).json({ success: false, message: 'Package not found' });
-    }
-
-    const pkg = packages[0];
-    const bonusAmount = Math.floor(pkg.zynk_amount * pkg.bonus_percent / 100);
-
-    const [orderResult] = await db.pool.query(
-      `INSERT INTO zynk_orders (user_id, package_id, zynk_amount, bonus_amount, price, payment_method, status)
-       VALUES (?, ?, ?, ?, ?, 'pending', 'pending')`,
-      [req.user.id, package_id, pkg.zynk_amount, bonusAmount, pkg.price]
-    );
-
-    // Dashboard channel notification — fire-and-forget. Fires at order
-    // create time, NOT on admin approval/rejection.
-    const telegramDashService = req.app.get('telegramDashService');
-    if (telegramDashService) {
-      db.pool.query('SELECT id, username, email, phone FROM users WHERE id = ?', [req.user.id])
-        .then(([rows]) => {
-          if (rows[0]) {
-            telegramDashService.notifyDeposit({
-              user: rows[0],
-              amount: pkg.zynk_amount,
-              bonusAmount,
-              packageName: pkg.name,
-              priceLabel: `${parseFloat(pkg.price)} INR`,
-              paymentMethod: 'pending',
-              orderId: orderResult.insertId,
-              source: '/wallet/buy-zynk',
-              status: 'pending',
-            }).catch(() => {});
-          }
-        })
-        .catch(() => {});
-    }
-
-    res.json({
-      success: true,
-      message: 'Order created - please complete payment',
-      data: {
-        orderId: orderResult.insertId,
-        package: pkg.name,
-        zynkAmount: pkg.zynk_amount + bonusAmount,
-        price: parseFloat(pkg.price)
-      }
-    });
-  } catch (error) {
-    console.error('Buy zynk error:', error);
-    res.status(500).json({ success: false, message: 'Failed to create order' });
-  }
-});
-
-// ============ RAZORPAY DEPOSIT (via Mentra) ============
-
-// Create a Razorpay deposit for a package. Records a pending zynk_orders row, asks Mentra
-// to create a Razorpay hosted PAYMENT LINK, and returns its short URL so the frontend opens
-// the payment page on Razorpay's own (registered) domain — NOT the in-page modal on our
-// domain, which Razorpay blocks with "website does not match registered website(s)". The
-// balance is credited later by the signed Mentra callback (routes/payments.js).
-router.post('/razorpay/create', [
-  body('package_id').isInt({ min: 1 })
-], async (req, res) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ success: false, errors: errors.array() });
-    }
-
-    if (!(await isRazorpayEnabled())) {
-      return res.status(400).json({ success: false, message: 'Razorpay payments are currently unavailable' });
-    }
-    if (!bridgeConfigured()) {
-      return res.status(503).json({ success: false, message: 'Payment service not configured' });
-    }
-
-    const { package_id } = req.body;
-    const [packages] = await db.pool.query(
-      'SELECT * FROM zynk_packages WHERE id = ? AND is_active = TRUE',
-      [package_id]
-    );
-    if (packages.length === 0) {
-      return res.status(404).json({ success: false, message: 'Package not found' });
-    }
-    const pkg = packages[0];
-    const bonusAmount = Math.floor(pkg.zynk_amount * pkg.bonus_percent / 100);
-
-    // INR-only: zynk_amount is the rupee amount the user pays. Razorpay wants paise.
-    const amountPaise = Math.round(Number(pkg.zynk_amount) * 100);
-    if (!Number.isFinite(amountPaise) || amountPaise < 100) {
-      return res.status(400).json({ success: false, message: 'Invalid package amount' });
-    }
-
-    // Record the order first so a callback can never arrive before we've stored it.
-    const [orderResult] = await db.pool.query(
-      `INSERT INTO zynk_orders (user_id, package_id, zynk_amount, bonus_amount, price, payment_method, status)
-       VALUES (?, ?, ?, ?, ?, 'razorpay', 'pending')`,
-      [req.user.id, package_id, pkg.zynk_amount, bonusAmount, pkg.price]
-    );
-    const orderId = orderResult.insertId;
-
-    // Customer details for the Razorpay link (all optional).
-    const [userRows] = await db.pool.query(
-      'SELECT username, email, phone FROM users WHERE id = ?',
-      [req.user.id]
-    );
-    const u = userRows[0] || {};
-
-    let order;
-    try {
-      order = await createDepositLink({
-        lootOrderId: orderId,
-        amountPaise,
-        currency: 'INR',
-        customer: { name: u.username || undefined, email: u.email || undefined, phone: u.phone || undefined },
-      });
-    } catch (err) {
-      // Roll the order into a failed state so it doesn't linger as pending forever.
-      await db.pool.query("UPDATE zynk_orders SET status = 'failed' WHERE id = ?", [orderId]).catch(() => {});
-      console.error('Razorpay create-link error:', err.message);
-      return res.status(502).json({ success: false, message: 'Could not start payment. Please try again.' });
-    }
-
-    await db.pool.query(
-      'UPDATE zynk_orders SET mentra_order_id = ?, razorpay_link_id = ?, pay_url = ? WHERE id = ?',
-      [order.mentraOrderId || null, order.paymentLinkId || null, order.payUrl || null, orderId]
-    );
-
-    res.json({
-      success: true,
-      message: 'Order created',
-      data: {
-        orderId,                         // Loot zynk_orders id (used for status polling)
-        payUrl: order.payUrl,            // Razorpay hosted payment page — open in a new tab
-        price: parseFloat(pkg.price),
-        zynkAmount: pkg.zynk_amount + bonusAmount,
-      }
-    });
-  } catch (error) {
-    console.error('Razorpay create error:', error);
-    res.status(500).json({ success: false, message: 'Failed to create payment' });
-  }
-});
-
-// Cancel a still-pending Razorpay deposit (e.g. the user closed the checkout modal). Marks
-// the order failed immediately for a clean UX; a genuine late webhook still credits it.
-router.post('/razorpay/cancel/:orderId', async (req, res) => {
-  try {
-    const orderId = parseInt(req.params.orderId, 10);
-    if (!Number.isInteger(orderId) || orderId <= 0) {
-      return res.status(400).json({ success: false, message: 'Invalid order id' });
-    }
-    await db.pool.query(
-      "UPDATE zynk_orders SET status = 'failed' WHERE id = ? AND user_id = ? AND status = 'pending' AND payment_method = 'razorpay'",
-      [orderId, req.user.id]
-    );
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Razorpay cancel error:', error);
-    res.status(500).json({ success: false, message: 'Failed to cancel' });
-  }
-});
-
-// Poll the status of a Razorpay deposit order (frontend polls this after opening the link).
-router.get('/razorpay/status/:orderId', async (req, res) => {
-  try {
-    const orderId = parseInt(req.params.orderId, 10);
-    if (!Number.isInteger(orderId) || orderId <= 0) {
-      return res.status(400).json({ success: false, message: 'Invalid order id' });
-    }
-    const [rows] = await db.pool.query(
-      `SELECT id, status, pay_url, zynk_amount, bonus_amount,
-              (created_at < NOW() - INTERVAL 25 MINUTE) AS is_stale
-         FROM zynk_orders WHERE id = ? AND user_id = ? LIMIT 1`,
-      [orderId, req.user.id]
-    );
-    if (!rows.length) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
-    }
-    const o = rows[0];
-
-    // Safety net: if the Razorpay link has long expired but no expiry webhook arrived,
-    // fail the order lazily so it never lingers as pending. (Primary path is Mentra's
-    // payment_link.expired callback; this only covers a missed/delayed webhook.)
-    if (o.status === 'pending' && Number(o.is_stale) === 1) {
-      await db.pool.query("UPDATE zynk_orders SET status = 'failed' WHERE id = ? AND status = 'pending'", [orderId]);
-      o.status = 'failed';
-    }
-
-    res.json({
-      success: true,
-      data: {
-        orderId: o.id,
-        status: o.status, // pending | completed | failed | ...
-        payUrl: o.pay_url,
-        zynkAmount: Number(o.zynk_amount) + Number(o.bonus_amount || 0),
-      }
-    });
-  } catch (error) {
-    console.error('Razorpay status error:', error);
-    res.status(500).json({ success: false, message: 'Failed to get status' });
-  }
-});
-
-// Legacy: Complete purchase (for backwards compatibility)
-router.post('/complete-purchase/:orderId', async (req, res) => {
-  const connection = await db.getConnection();
-
-  try {
-    await connection.beginTransaction();
-
-    const [orders] = await connection.execute(
-      'SELECT * FROM zynk_orders WHERE id = ? AND user_id = ? AND status IN (?, ?) FOR UPDATE',
-      [req.params.orderId, req.user.id, 'pending', 'approved']
-    );
-
-    if (orders.length === 0) {
-      await connection.rollback();
-      return res.status(404).json({ success: false, message: 'Order not found or already processed' });
-    }
-
-    const order = orders[0];
-    const totalZynk = order.zynk_amount + (order.bonus_amount || 0);
-
-    const [users] = await connection.execute(
-      'SELECT balance FROM users WHERE id = ? FOR UPDATE',
-      [req.user.id]
-    );
-
-    const currentBalance = parseFloat(users[0].balance);
-    const newBalance = currentBalance + totalZynk;
-
-    await connection.execute(
-      'UPDATE users SET balance = ? WHERE id = ?',
-      [newBalance, req.user.id]
-    );
-
-    await connection.execute(
-      'UPDATE zynk_orders SET status = ?, completed_at = NOW() WHERE id = ?',
-      ['completed', order.id]
-    );
-
-    const [txnResult] = await connection.execute(
-      `INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference_type, reference_id, description)
-       VALUES (?, 'deposit', ?, ?, ?, 'admin', ?, ?)`,
-      [req.user.id, order.zynk_amount, currentBalance, newBalance, order.id, `Purchased ${order.zynk_amount} Zynk`]
-    );
-
-    await connection.commit();
-
-    // Process referral commission
-    const referralService = req.app.get('referralService');
-    if (referralService) {
-      referralService.processReferralCommission(req.user.id, txnResult.insertId, 'deposit', order.zynk_amount);
-    }
-
-    // Credit first-deposit bonus (idempotent — only fires the first time).
-    // Runs outside the deposit transaction; failures shouldn't roll back
-    // the deposit itself.
-    const bonusService = req.app.get('bonusService');
-    if (bonusService) {
-      bonusService.creditFirstDepositBonus(req.user.id, order.zynk_amount).catch(() => {});
-    }
-
-    res.json({
-      success: true,
-      message: 'Purchase completed successfully',
-      data: {
-        zynkAdded: order.zynk_amount,
-        newBalance
-      }
-    });
-  } catch (error) {
-    await connection.rollback();
-    console.error('Complete purchase error:', error);
-    res.status(500).json({ success: false, message: 'Failed to complete purchase' });
-  } finally {
-    connection.release();
+    sendDepositError(res, error, 'Failed to cancel deposit');
   }
 });
 
@@ -1117,6 +663,105 @@ router.get('/transactions', async (req, res) => {
   }
 });
 
+// ============ ANALYTICS ============
+// Wallet analytics for one period, aggregated in SQL so it covers every row
+// (not just the latest page of transactions).
+//   cash flow  (transactions): deposits in, withdrawals out (minus rejected
+//              withdrawals refunded by an admin), bonuses + referral rewards.
+//   play       (transactions): wagered = game bets + lottery tickets;
+//              returned = game wins + prizes + ticket cash-outs + game refunds.
+//   games      (game_bets):    bets, wins, wagered and won per game.
+// Days are grouped in the server's time zone; the client fills empty days.
+const ANALYTICS_RANGES = { 7: 7, 30: 30, 90: 90, all: null };
+
+router.get('/analytics', async (req, res) => {
+  try {
+    const key = String(req.query.days || '30');
+    if (!(key in ANALYTICS_RANGES)) {
+      return res.status(400).json({ success: false, message: 'days must be 7, 30, 90 or all' });
+    }
+    const days = ANALYTICS_RANGES[key];
+    // Day N back at 00:00, so "7 days" is today plus the six before it.
+    const since = days ? 'AND created_at >= CURDATE() - INTERVAL ? DAY' : '';
+    const sinceArgs = days ? [days - 1] : [];
+
+    const flowSql = `
+      SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day,
+        SUM(CASE WHEN type = 'deposit' THEN ABS(amount) ELSE 0 END) AS deposits,
+        SUM(CASE WHEN type = 'withdrawal' THEN ABS(amount)
+                 WHEN type = 'refund' AND reference_type = 'admin' THEN -ABS(amount)
+                 ELSE 0 END) AS withdrawals,
+        SUM(CASE WHEN type IN ('bonus', 'referral_commission') THEN ABS(amount) ELSE 0 END) AS rewards,
+        SUM(CASE WHEN type IN ('game_bet', 'purchase') THEN ABS(amount) ELSE 0 END) AS wagered,
+        SUM(CASE WHEN type IN ('game_win', 'prize', 'cashout') THEN ABS(amount)
+                 WHEN type = 'refund' AND reference_type = 'game_bet' THEN ABS(amount)
+                 ELSE 0 END) AS returned,
+        SUM(CASE WHEN type IN ('game_bet', 'purchase') THEN 1 ELSE 0 END) AS plays
+      FROM transactions
+      WHERE user_id = ? ${since}
+      GROUP BY day
+      ORDER BY day`;
+
+    const gamesSql = `
+      SELECT game_type,
+        COUNT(*) AS bets,
+        SUM(is_win = 1) AS wins,
+        SUM(bet_amount) AS wagered,
+        SUM(win_amount) AS won
+      FROM game_bets
+      WHERE user_id = ? ${since}
+      GROUP BY game_type
+      ORDER BY wagered DESC`;
+
+    const [[flowRows], [gameRows], [firstRow]] = await Promise.all([
+      db.pool.query(flowSql, [req.user.id, ...sinceArgs]),
+      db.pool.query(gamesSql, [req.user.id, ...sinceArgs]),
+      db.pool.query('SELECT MIN(created_at) AS first FROM transactions WHERE user_id = ?', [req.user.id]),
+    ]);
+
+    const num = (v) => Math.round(Number(v || 0) * 100) / 100;
+    const daily = flowRows.map((r) => ({
+      day: r.day,
+      deposits: num(r.deposits),
+      withdrawals: num(r.withdrawals),
+      rewards: num(r.rewards),
+      wagered: num(r.wagered),
+      returned: num(r.returned),
+      plays: Number(r.plays || 0),
+    }));
+    const totals = daily.reduce((t, d) => {
+      for (const k of Object.keys(t)) t[k] += d[k];
+      return t;
+    }, { deposits: 0, withdrawals: 0, rewards: 0, wagered: 0, returned: 0, plays: 0 });
+    for (const k of Object.keys(totals)) if (k !== 'plays') totals[k] = num(totals[k]);
+
+    const games = gameRows.map((g) => ({
+      game: g.game_type,
+      bets: Number(g.bets || 0),
+      wins: Number(g.wins || 0),
+      wagered: num(g.wagered),
+      won: num(g.won),
+    }));
+    const bets = games.reduce((n, g) => n + g.bets, 0);
+    const wins = games.reduce((n, g) => n + g.wins, 0);
+
+    res.json({
+      success: true,
+      data: {
+        range: key,
+        days,
+        firstActivity: firstRow[0]?.first || null,
+        totals: { ...totals, netPlay: num(totals.returned - totals.wagered), bets, wins },
+        daily,
+        games,
+      },
+    });
+  } catch (error) {
+    console.error('Wallet analytics error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load analytics' });
+  }
+});
+
 // ============ USER TRANSFERS (P2P) ============
 
 // Transfer ZYNK to another user
@@ -1307,69 +952,6 @@ router.get('/transfers', async (req, res) => {
   } catch (error) {
     console.error('Get transfers error:', error);
     res.status(500).json({ success: false, message: 'Failed to get transfers' });
-  }
-});
-
-// Add funds (for demo - in production would integrate payment gateway)
-router.post('/deposit', [
-  body('amount').isFloat({ min: 1 })
-], async (req, res) => {
-  const connection = await db.getConnection();
-
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ success: false, errors: errors.array() });
-    }
-
-    const { amount } = req.body;
-
-    await connection.beginTransaction();
-
-    // Get current balance
-    const [users] = await connection.execute(
-      'SELECT balance FROM users WHERE id = ? FOR UPDATE',
-      [req.user.id]
-    );
-
-    const currentBalance = parseFloat(users[0].balance);
-    const newBalance = currentBalance + amount;
-
-    // Update balance
-    await connection.execute(
-      'UPDATE users SET balance = ? WHERE id = ?',
-      [newBalance, req.user.id]
-    );
-
-    // Record transaction
-    const [txnResult] = await connection.execute(
-      `INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference_type, description)
-       VALUES (?, 'deposit', ?, ?, ?, 'admin', ?)`,
-      [req.user.id, amount, currentBalance, newBalance, `Deposit of ${amount} coins`]
-    );
-
-    await connection.commit();
-
-    // Process referral commission
-    const referralService = req.app.get('referralService');
-    if (referralService) {
-      referralService.processReferralCommission(req.user.id, txnResult.insertId, 'deposit', amount);
-    }
-
-    res.json({
-      success: true,
-      message: 'Deposit successful',
-      data: {
-        amount,
-        newBalance
-      }
-    });
-  } catch (error) {
-    await connection.rollback();
-    console.error('Deposit error:', error);
-    res.status(500).json({ success: false, message: 'Deposit failed' });
-  } finally {
-    connection.release();
   }
 });
 

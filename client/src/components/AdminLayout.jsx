@@ -1,27 +1,24 @@
 import { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiHome, FiUsers, FiSettings, FiLogOut, FiArrowLeft, FiMenu, FiX, FiDownload, FiUpload, FiAward, FiPackage, FiDollarSign, FiShoppingCart, FiCreditCard, FiMessageCircle, FiTrendingUp, FiBell, FiActivity, FiShare2, FiImage, FiList, FiCrosshair, FiShield, FiGrid, FiRefreshCw, FiFilm } from 'react-icons/fi';
-import { GiTwoCoins, GiTrophy } from 'react-icons/gi';
+import { FiHome, FiUsers, FiSettings, FiLogOut, FiArrowLeft, FiMenu, FiX, FiDownload, FiUpload, FiAward, FiDollarSign, FiCreditCard, FiMessageCircle, FiTrendingUp, FiBell, FiActivity, FiShare2, FiImage, FiList, FiShield, FiGrid, FiRefreshCw, FiFilm } from 'react-icons/fi';
+import { GiTrophy } from 'react-icons/gi';
 import useStore from '../store/useStore';
 import { getAdminSupportUnread } from '../services/api';
 import { hasModule } from '../utils/adminAccess';
 import socketService from '../services/socket';
+import BrandLogo from './BrandLogo';
 
 const navItems = [
   { path: '/admin', label: 'Dashboard', icon: FiHome, module: 'dashboard' },
   { path: '/admin/draws', label: 'Draws', icon: GiTrophy, module: 'draws' },
   { path: '/admin/winners', label: 'Winners', icon: FiAward, module: 'winners' },
-  { path: '/admin/custom-prediction', label: 'Custom Prediction', icon: FiCrosshair, module: 'custom-prediction' },
   { path: '/admin/smm-queue', label: 'SMM Queue', icon: FiList, module: 'smm-queue' },
   { path: '/admin/users', label: 'Users', icon: FiUsers, module: 'users' },
-  { path: '/admin/packages', label: 'Packages', icon: FiPackage, module: 'packages' },
-  { path: '/admin/orders', label: 'Orders', icon: FiShoppingCart, module: 'orders' },
   { path: '/admin/payments', label: 'Payments', icon: FiCreditCard, module: 'payments' },
   { path: '/admin/deposits', label: 'Deposits', icon: FiDownload, module: 'deposits' },
   { path: '/admin/withdrawals', label: 'Withdrawals', icon: FiUpload, module: 'withdrawals' },
   { path: '/admin/support', label: 'Support', icon: FiMessageCircle, badge: true, module: 'support' },
-  { path: '/admin/investments', label: 'Investments', icon: FiTrendingUp, module: 'investments' },
   { path: '/admin/notifications', label: 'Notifications', icon: FiBell, module: 'notifications' },
   { path: '/admin/analytics', label: 'Analytics', icon: FiActivity, module: 'analytics' },
   { path: '/admin/social-links', label: 'Social Links', icon: FiShare2, module: 'social-links' },
@@ -105,9 +102,7 @@ function AdminLayout() {
         {/* Logo */}
         <div className="p-5 border-b border-dark-400 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-lg bg-red-500 flex items-center justify-center">
-              <GiTwoCoins className="w-6 h-6 text-white" />
-            </div>
+            <BrandLogo size={40} />
             <div>
               <span className="text-lg font-bold text-white">NGO Club</span>
               <p className="text-xs text-gray-500">Admin Panel</p>

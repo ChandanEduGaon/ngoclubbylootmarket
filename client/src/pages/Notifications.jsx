@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiBell, FiCheck, FiCheckCircle, FiGlobe, FiUser, FiInfo } from 'react-icons/fi';
+import { FiBell, FiCheck, FiCheckCircle, FiGlobe, FiUser, FiInfo } from '../icons/fi';
 import toast from 'react-hot-toast';
 import { getNotifications, markNotificationRead, markAllNotificationsRead } from '../services/api';
 import socketService from '../services/socket';
@@ -8,6 +8,7 @@ import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
 import { rewriteAmounts } from '../utils/formatAmount';
 
+import { BrandWatermark } from '../components/BrandLogo';
 const TYPE_CONFIG = {
   personal: { icon: FiUser, color: 'text-blue-400', bg: 'bg-blue-500/20', label: 'Personal' },
   global: { icon: FiGlobe, color: 'text-accent', bg: 'bg-accent/20', label: 'Global' },
@@ -93,7 +94,8 @@ function Notifications() {
           <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin" />
         </div>
       ) : notifications.length === 0 ? (
-        <div className="text-center py-16">
+        <div className="relative isolate text-center py-16">
+          <BrandWatermark />
           <FiBell className="w-12 h-12 text-gray-700 mx-auto mb-3" />
           <p className="text-gray-500">No notifications yet</p>
         </div>
@@ -154,12 +156,12 @@ function Notifications() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex justify-center gap-2 mt-6">
+        <div className="flex justify-center gap-2 mt-5">
           {Array.from({ length: totalPages }, (_, i) => (
             <button
               key={i}
               onClick={() => setPage(i + 1)}
-              className={`w-8 h-8 rounded-lg text-xs font-bold transition-all ${
+              className={`w-8 h-8 rounded-lg text-xs font-semibold transition-all ${
                 page === i + 1
                   ? 'bg-accent/20 text-accent border border-accent/30'
                   : 'bg-dark-700/40 text-gray-500 hover:text-white'

@@ -9,7 +9,7 @@ import {
   FiDollarSign,
   FiClock,
   FiX,
-} from "react-icons/fi";
+} from "../icons/fi";
 import { GiTwoCoins } from "react-icons/gi";
 import { useCurrency } from "../contexts/CurrencyContext";
 

@@ -3,25 +3,50 @@ import { motion } from 'framer-motion';
 import { FiSearch, FiFilter, FiCheck, FiX, FiEye, FiChevronDown } from 'react-icons/fi';
 import { GiTwoCoins } from 'react-icons/gi';
 import toast from 'react-hot-toast';
-import api from '../../services/api';
+import api, { approveDeposit, rejectDeposit, getDepositEvents } from '../../services/api';
 
 const statusColors = {
   pending: 'bg-yellow-500/20 text-yellow-400',
+  awaiting_approval: 'bg-amber-500/20 text-amber-400',
   completed: 'bg-green-500/20 text-green-400',
+  rejected: 'bg-red-500/20 text-red-400',
   failed: 'bg-red-500/20 text-red-400',
   refunded: 'bg-purple-500/20 text-purple-400',
 };
+
+const STATUS_LABELS = {
+  all: 'All Status',
+  awaiting_approval: 'Awaiting approval',
+  pending: 'Pending (legacy)',
+  completed: 'Completed',
+  rejected: 'Rejected',
+  failed: 'Cancelled / failed',
+};
+
+// Deposits an admin can still approve or reject ('pending' = legacy rows).
+const isOpen = (d) => d && (d.status === 'awaiting_approval' || d.status === 'pending');
+const statusText = (status) => STATUS_LABELS[status] || status;
+const methodText = (m) => ({ upi: 'UPI', bank: 'Bank', crypto_btc: 'BTC', crypto_eth: 'ETH', crypto_usdt: 'USDT' }[m] || m);
 
 function AdminDeposits() {
   const [deposits, setDeposits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('awaiting_approval');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState(null);
   const [selectedDeposit, setSelectedDeposit] = useState(null);
   const [processing, setProcessing] = useState(false);
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [events, setEvents] = useState([]);
+
+  const openDeposit = (deposit) => {
+    setSelectedDeposit(deposit);
+    setRejectReason('');
+    setEvents([]);
+    getDepositEvents(deposit.id).then((r) => setEvents(r.data.data || [])).catch(() => {});
+  };
 
   useEffect(() => {
     fetchDeposits();
@@ -48,7 +73,7 @@ function AdminDeposits() {
   const handleApprove = async (deposit) => {
     setProcessing(true);
     try {
-      const response = await api.post(`/admin/deposits/${deposit.id}/approve`);
+      const response = await approveDeposit(deposit.id);
       if (response.data.success) {
         toast.success('Deposit approved successfully');
         setSelectedDeposit(null);
@@ -64,7 +89,7 @@ function AdminDeposits() {
   const handleReject = async (deposit) => {
     setProcessing(true);
     try {
-      const response = await api.post(`/admin/deposits/${deposit.id}/reject`);
+      const response = await rejectDeposit(deposit.id, rejectReason.trim() || null);
       if (response.data.success) {
         toast.success('Deposit rejected');
         setSelectedDeposit(null);
@@ -80,7 +105,7 @@ function AdminDeposits() {
   const filteredDeposits = deposits.filter(deposit =>
     deposit.username?.toLowerCase().includes(search.toLowerCase()) ||
     deposit.email?.toLowerCase().includes(search.toLowerCase()) ||
-    deposit.payment_id?.toLowerCase().includes(search.toLowerCase())
+    deposit.payment_reference?.toLowerCase().includes(search.toLowerCase())
   );
 
   const formatDate = (date) => {
@@ -110,7 +135,7 @@ function AdminDeposits() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by user or payment ID..."
+            placeholder="Search by user or reference (UTR / TxID)..."
             className="input-premium w-full pl-12"
           />
         </div>
@@ -122,7 +147,7 @@ function AdminDeposits() {
             className="flex items-center gap-2 px-4 py-3 rounded-lg bg-dark-700 text-white hover:bg-dark-600 transition-colors"
           >
             <FiFilter className="w-4 h-4" />
-            <span className="capitalize">{statusFilter === 'all' ? 'All Status' : statusFilter}</span>
+            <span>{statusText(statusFilter)}</span>
             <FiChevronDown className={`w-4 h-4 transition-transform ${showFilterDropdown ? 'rotate-180' : ''}`} />
           </button>
           {showFilterDropdown && (
@@ -131,7 +156,7 @@ function AdminDeposits() {
               animate={{ opacity: 1, y: 0 }}
               className="absolute top-full mt-2 right-0 bg-dark-700 rounded-lg shadow-lg border border-dark-600 overflow-hidden z-10"
             >
-              {['all', 'pending', 'completed', 'failed', 'refunded'].map((status) => (
+              {['awaiting_approval', 'completed', 'rejected', 'failed', 'pending', 'all'].map((status) => (
                 <button
                   key={status}
                   onClick={() => {
@@ -139,11 +164,11 @@ function AdminDeposits() {
                     setShowFilterDropdown(false);
                     setPage(1);
                   }}
-                  className={`w-full px-4 py-2 text-left capitalize hover:bg-dark-600 transition-colors ${
+                  className={`w-full px-4 py-2 text-left whitespace-nowrap hover:bg-dark-600 transition-colors ${
                     statusFilter === status ? 'text-accent' : 'text-gray-300'
                   }`}
                 >
-                  {status === 'all' ? 'All Status' : status}
+                  {statusText(status)}
                 </button>
               ))}
             </motion.div>
@@ -179,25 +204,25 @@ function AdminDeposits() {
                       </div>
                     </div>
                     <span className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${statusColors[deposit.status] || 'bg-gray-500/20 text-gray-400'}`}>
-                      {deposit.status}
+                      {statusText(deposit.status)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div>
                       <p className="text-accent font-semibold">₹{deposit.zynk_amount?.toLocaleString()}</p>
-                      <p className="text-[10px] text-gray-500">₹{parseFloat(deposit.price || 0).toLocaleString()} · {deposit.payment_method}</p>
+                      <p className="text-[10px] text-gray-500 truncate">{methodText(deposit.payment_method)}{deposit.payment_reference ? ` · ${deposit.payment_reference}` : ''}</p>
                     </div>
                     <p className="text-[10px] text-gray-500 text-right">{formatDate(deposit.created_at)}</p>
                   </div>
                   <div className="flex items-center justify-end gap-1.5">
                     <button
-                      onClick={() => setSelectedDeposit(deposit)}
+                      onClick={() => openDeposit(deposit)}
                       className="p-1.5 rounded-lg bg-dark-600 text-gray-400 hover:text-white hover:bg-dark-500"
                       title="View Details"
                     >
                       <FiEye className="w-4 h-4" />
                     </button>
-                    {deposit.status === 'pending' && (
+                    {isOpen(deposit) && (
                       <>
                         <button
                           onClick={() => handleApprove(deposit)}
@@ -227,7 +252,7 @@ function AdminDeposits() {
                 <tr>
                   <th>User</th>
                   <th className="text-right">Amount</th>
-                  <th className="hidden lg:table-cell">Package</th>
+                  <th className="hidden lg:table-cell">Reference</th>
                   <th className="hidden md:table-cell">Payment</th>
                   <th className="text-center">Status</th>
                   <th className="hidden sm:table-cell">Date</th>
@@ -257,18 +282,17 @@ function AdminDeposits() {
                     <td className="text-right">
                       <div>
                         <p className="font-semibold text-accent text-sm lg:text-base">₹{deposit.zynk_amount?.toLocaleString()}</p>
-                        <p className="text-xs text-gray-500">₹{parseFloat(deposit.price || 0).toLocaleString()}</p>
                       </div>
                     </td>
-                    <td className="text-gray-400 hidden lg:table-cell">
-                      {deposit.package_name || 'Custom'}
+                    <td className="text-gray-300 hidden lg:table-cell font-mono text-xs break-all max-w-[14rem]">
+                      {deposit.payment_reference || '—'}
                     </td>
-                    <td className="text-gray-400 capitalize hidden md:table-cell text-sm">
-                      {deposit.payment_method}
+                    <td className="text-gray-400 hidden md:table-cell text-sm">
+                      {methodText(deposit.payment_method)}
                     </td>
                     <td className="text-center">
                       <span className={`px-2 py-1 rounded-full text-xs font-medium capitalize ${statusColors[deposit.status] || 'bg-gray-500/20 text-gray-400'}`}>
-                        {deposit.status}
+                        {statusText(deposit.status)}
                       </span>
                     </td>
                     <td className="text-gray-400 text-xs lg:text-sm hidden sm:table-cell">
@@ -277,13 +301,13 @@ function AdminDeposits() {
                     <td>
                       <div className="flex items-center justify-center gap-1 lg:gap-2">
                         <button
-                          onClick={() => setSelectedDeposit(deposit)}
+                          onClick={() => openDeposit(deposit)}
                           className="p-1.5 lg:p-2 rounded-lg bg-dark-600 text-gray-400 hover:text-white hover:bg-dark-500 transition-colors"
                           title="View Details"
                         >
                           <FiEye className="w-4 h-4" />
                         </button>
-                        {deposit.status === 'pending' && (
+                        {isOpen(deposit) && (
                           <>
                             <button
                               onClick={() => handleApprove(deposit)}
@@ -342,7 +366,7 @@ function AdminDeposits() {
           <motion.div
             initial={{ scale: 0.95 }}
             animate={{ scale: 1 }}
-            className="card p-4 lg:p-6 max-w-lg w-full mx-4"
+            className="card p-4 lg:p-6 max-w-lg w-full mx-4 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-6">
@@ -374,25 +398,46 @@ function AdminDeposits() {
                   <p className="font-semibold text-accent">₹{selectedDeposit.zynk_amount?.toLocaleString()}</p>
                 </div>
                 <div className="p-3 bg-dark-700 rounded-lg">
-                  <p className="text-sm text-gray-500">Price</p>
-                  <p className="font-semibold text-white">₹{parseFloat(selectedDeposit.price || 0).toLocaleString()}</p>
-                </div>
-                <div className="p-3 bg-dark-700 rounded-lg">
                   <p className="text-sm text-gray-500">Payment Method</p>
-                  <p className="font-semibold text-white capitalize">{selectedDeposit.payment_method}</p>
+                  <p className="font-semibold text-white">{methodText(selectedDeposit.payment_method)}</p>
                 </div>
                 <div className="p-3 bg-dark-700 rounded-lg">
                   <p className="text-sm text-gray-500">Status</p>
                   <span className={`px-3 py-1 rounded-full text-xs font-medium capitalize ${statusColors[selectedDeposit.status]}`}>
-                    {selectedDeposit.status}
+                    {statusText(selectedDeposit.status)}
                   </span>
                 </div>
               </div>
 
-              {selectedDeposit.payment_id && (
+              {selectedDeposit.payment_reference && (
                 <div className="p-3 bg-dark-700 rounded-lg">
-                  <p className="text-sm text-gray-500 mb-1">Payment ID</p>
-                  <p className="font-mono text-sm text-white break-all">{selectedDeposit.payment_id}</p>
+                  <p className="text-sm text-gray-500 mb-1">Reference (UTR / TxID)</p>
+                  <p className="font-mono text-sm text-white break-all">{selectedDeposit.payment_reference}</p>
+                </div>
+              )}
+
+              {(selectedDeposit.failure_reason || selectedDeposit.admin_note) && (
+                <div className="p-3 bg-dark-700 rounded-lg">
+                  <p className="text-sm text-gray-500 mb-1">Note</p>
+                  <p className="text-sm text-white">{selectedDeposit.failure_reason || selectedDeposit.admin_note}</p>
+                </div>
+              )}
+
+              {events.length > 0 && (
+                <div className="p-3 bg-dark-700 rounded-lg">
+                  <p className="text-sm text-gray-500 mb-2">History</p>
+                  <ul className="space-y-1.5">
+                    {events.map((e) => (
+                      <li key={e.id} className="flex items-start justify-between gap-3 text-xs">
+                        <span className="text-gray-300">
+                          {statusText(e.to_status)}
+                          <span className="text-gray-500"> · {e.actor_type}{e.actor_name ? ` (${e.actor_name})` : ''}</span>
+                          {e.note ? <span className="block text-gray-500">{e.note}</span> : null}
+                        </span>
+                        <span className="text-gray-500 shrink-0">{formatDate(e.created_at)}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 
@@ -402,8 +447,17 @@ function AdminDeposits() {
               </div>
 
               {/* Actions */}
-              {selectedDeposit.status === 'pending' && (
-                <div className="flex gap-2 sm:gap-4 pt-4">
+              {isOpen(selectedDeposit) && (
+                <div className="space-y-3 pt-2">
+                <input
+                  type="text"
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  maxLength={255}
+                  placeholder="Reason (shown to the user if rejected)"
+                  className="input-premium w-full text-sm"
+                />
+                <div className="flex gap-2 sm:gap-4">
                   <button
                     onClick={() => handleReject(selectedDeposit)}
                     disabled={processing}
@@ -418,6 +472,7 @@ function AdminDeposits() {
                   >
                     {processing ? 'Processing...' : 'Approve'}
                   </button>
+                </div>
                 </div>
               )}
             </div>

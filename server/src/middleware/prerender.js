@@ -4,11 +4,11 @@ const SITE_NAME = 'NGO Club';
 const pageMeta = {
   '/': {
     title: 'NGO Club - Win Big with Numbers, Play Instant Games & Earn Rewards',
-    description: 'NGO Club is the ultimate number-based prize platform. Buy lucky numbers, play 9+ instant games like Coin Flip, Dragon Tower & Balloon Pop, invest for daily returns, and win real prizes every day.',
+    description: 'NGO Club is the ultimate number-based prize platform. Buy lucky numbers, play instant games like Coin Flip, Dice Roll & Balloon Pop, invest for daily returns, and win real prizes every day.',
   },
   '/games': {
     title: 'Instant Games | NGO Club',
-    description: 'Play 9+ instant games including Coin Flip, Dice Roll, Lucky Spin, Balloon Pop, Dragon Tower, Ice Field, Arrow Roulette, Egg Hatch, and Fuse. Win real prizes instantly!',
+    description: 'Play instant games including Coin Flip, Dice Roll, Lucky Spin, Balloon Pop, Arrow Roulette and Egg Hatch. Win real prizes instantly!',
   },
   '/games/coin-flip': {
     title: 'Coin Flip | NGO Club',
@@ -22,17 +22,25 @@ const pageMeta = {
     title: 'Lucky Spin | NGO Club',
     description: 'Spin the wheel on NGO Club and win amazing prizes with Lucky Spin!',
   },
+  '/games/jewels': {
+    title: 'Jewels Slot | NGO Club',
+    description: 'Play the Jewels slot on NGO Club: 5 reels, 20 lines, wilds and free spins at 3x. Every spin drawn by the server.',
+  },
+  '/games/big-six': {
+    title: 'Live Big Six Wheel | NGO Club',
+    description: 'Spin the live Big Six money wheel on NGO Club: one shared wheel, provably fair spins, Joker pays 40:1.',
+  },
+  '/games/roulette': {
+    title: 'Live Roulette | NGO Club',
+    description: 'Live European roulette on NGO Club: one shared table, provably fair spins, straight up pays 35:1.',
+  },
+  '/games/limbo': {
+    title: 'Limbo | NGO Club',
+    description: 'Pick a target multiplier and see if the result beats it. Limbo on NGO Club: up to 100x.',
+  },
   '/games/balloon-pop': {
     title: 'Balloon Pop | NGO Club',
     description: 'Pop balloons and win prizes on NGO Club. How far can you go before it bursts?',
-  },
-  '/games/dragon-tower': {
-    title: 'Dragon Tower | NGO Club',
-    description: 'Climb the Dragon Tower on NGO Club. Each floor multiplies your winnings!',
-  },
-  '/games/ice-field': {
-    title: 'Ice Field | NGO Club',
-    description: 'Navigate the Ice Field on NGO Club. Pick safe tiles and multiply your bet!',
   },
   '/games/arrow-roulette': {
     title: 'Arrow Roulette | NGO Club',
@@ -42,13 +50,9 @@ const pageMeta = {
     title: 'Egg Hatch | NGO Club',
     description: 'Hatch eggs and discover prizes on NGO Club. Every egg holds a surprise!',
   },
-  '/games/fuse': {
-    title: 'Fuse | NGO Club',
-    description: 'Play Fuse on NGO Club. Light the fuse and cash out before it blows!',
-  },
-  '/invest': {
-    title: 'Invest | NGO Club',
-    description: 'Invest on NGO Club and earn daily returns. Multiple plans available with guaranteed returns.',
+  '/options-trade': {
+    title: 'Options Trade | NGO Club',
+    description: 'Trade a live price on NGO Club: predict Up or Down over 3 to 30 seconds and win 1.9x.',
   },
   '/leaderboard': {
     title: 'Leaderboard | NGO Club',
@@ -145,8 +149,8 @@ function renderMeta(path) {
   <meta property="twitter:title" content="${title}" />
   <meta property="twitter:description" content="${description}" />
   <meta property="twitter:image" content="${escapeHtml(imageUrl)}" />
-  <link rel="icon" type="image/svg+xml" href="${SITE_URL}/favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="${SITE_URL}/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="${SITE_URL}/favicon-48.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="${SITE_URL}/apple-touch-icon.png" />
   <link rel="manifest" href="${SITE_URL}/manifest.json" />
 </head>

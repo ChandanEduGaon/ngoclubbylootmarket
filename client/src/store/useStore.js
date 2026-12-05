@@ -43,6 +43,15 @@ const useStore = create((set) => ({
   updateBalance: (newBalance) => set((state) => ({
     user: state.user ? { ...state.user, balance: newBalance } : null
   })),
+
+  // Login / register popup (components/AuthModal.jsx).
+  //   authModal: null | 'login' | 'register'
+  //   authOptions: { redirectTo?: string, referralCode?: string }
+  authModal: null,
+  authOptions: {},
+  openAuth: (mode = 'login', options = {}) => set({ authModal: mode, authOptions: options }),
+  setAuthMode: (mode) => set({ authModal: mode }),
+  closeAuth: () => set({ authModal: null, authOptions: {} }),
 }));
 
 export default useStore;

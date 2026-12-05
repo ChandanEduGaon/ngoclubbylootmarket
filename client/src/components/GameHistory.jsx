@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { FiClock, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
+import { FiClock, FiChevronLeft, FiChevronRight } from '../icons/fi';
 import { getGameHistory } from '../services/api';
 import useStore from '../store/useStore';
 
+import { BrandWatermark } from './BrandLogo';
 const PER_PAGE = 5;
 
 function GameHistory({ gameType, title, renderItem, refreshKey }) {
@@ -43,7 +44,14 @@ function GameHistory({ gameType, title, renderItem, refreshKey }) {
   const handlePrev = () => { if (page > 1) setPage(p => p - 1); };
   const handleNext = () => { if (page < totalPages) setPage(p => p + 1); };
 
-  if (history.length === 0 && !loading && !initialLoad) return null;
+  if (history.length === 0 && !loading && !initialLoad) {
+    return (
+      <div className="relative isolate rounded-xl border border-dashed border-white/10 py-10 text-center text-[13px] font-medium text-gray-400">
+        <BrandWatermark />
+        No rounds yet
+      </div>
+    );
+  }
 
   return (
     <div ref={containerRef} className="rounded-xl bg-dark-700/30 border border-white/5 overflow-hidden">

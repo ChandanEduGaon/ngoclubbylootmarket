@@ -47,7 +47,7 @@ router.get('/me/profile', async (req, res) => {
   try {
     // Get user basic info
     const [users] = await db.pool.query(
-      `SELECT id, username, email, balance, total_spent, total_earned, created_at
+      `SELECT id, account_id, username, email, balance, total_spent, total_earned, created_at
        FROM users WHERE id = ?`,
       [req.user.id]
     );
@@ -110,6 +110,7 @@ router.get('/me/profile', async (req, res) => {
       data: {
         user: {
           id: user.id,
+          accountId: user.account_id,
           username: user.username,
           email: user.email,
           balance: parseFloat(user.balance),

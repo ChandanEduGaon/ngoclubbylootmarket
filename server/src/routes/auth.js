@@ -1,8 +1,10 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const { body, validationResult } = require('express-validator');
 const db = require('../config/database');
 const { generateToken, authenticateToken } = require('../middleware/auth');
+const { nextAccountId } = require('../utils/accountId');
 
 const router = express.Router();
 
@@ -37,9 +39,24 @@ function validatePhone(number) {
   return { valid: false };
 }
 
-// Register — accepts either email or phone (no OTP).
+// Random 11-character username (a-z, 0-9) that is not taken yet. Used when the
+// sign-up form doesn't ask for one (the app registers by phone only).
+const USERNAME_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+async function generateUsername() {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const bytes = crypto.randomBytes(11);
+    let name = '';
+    for (const b of bytes) name += USERNAME_CHARS[b % USERNAME_CHARS.length];
+    const [rows] = await db.pool.query('SELECT id FROM users WHERE username = ? LIMIT 1', [name]);
+    if (rows.length === 0) return name;
+  }
+  throw new Error('Could not generate a unique username');
+}
+
+// Register — accepts either email or phone (no OTP). Username is optional:
+// when omitted a random one is generated.
 router.post('/register', [
-  body('username').trim().isLength({ min: 3, max: 50 }).matches(/^[a-zA-Z0-9_]+$/),
+  body('username').optional({ checkFalsy: true }).trim().isLength({ min: 3, max: 50 }).matches(/^[a-zA-Z0-9_]+$/),
   body('password').isLength({ min: 6 })
 ], async (req, res) => {
   try {
@@ -48,7 +65,8 @@ router.post('/register', [
       return res.status(400).json({ success: false, errors: errors.array() });
     }
 
-    const { username, email, phone, password, referral_code } = req.body;
+    const { email, phone, password, referral_code } = req.body;
+    const username = (req.body.username || '').trim() || await generateUsername();
 
     if (!email && !phone) {
       return res.status(400).json({ success: false, message: 'Email or phone is required' });
@@ -104,9 +122,12 @@ router.post('/register', [
 
     const passwordHash = await bcrypt.hash(password, 10);
 
+    // Public account ID (yyyy + 5-digit yearly sequence, e.g. 202600001).
+    const accountId = await nextAccountId();
+
     const [result] = await db.pool.query(
-      'INSERT INTO users (username, email, phone, password_hash, referred_by) VALUES (?, ?, ?, ?, ?)',
-      [username, normalizedEmail, normalizedPhone, passwordHash, referrerId]
+      'INSERT INTO users (account_id, username, email, phone, password_hash, referred_by) VALUES (?, ?, ?, ?, ?, ?)',
+      [accountId, username, normalizedEmail, normalizedPhone, passwordHash, referrerId]
     );
 
     if (referrerId === result.insertId) {
@@ -154,6 +175,7 @@ router.post('/register', [
         token,
         user: {
           id: result.insertId,
+          accountId,
           username,
           email: normalizedEmail,
           phone: normalizedPhone,
@@ -183,7 +205,7 @@ router.post('/login', async (req, res) => {
 
     let query, param;
     if (email) {
-      query = 'SELECT id, username, email, phone, password_hash, balance, is_admin, is_active, is_frozen, freeze_note, token_version FROM users WHERE email = ?';
+      query = 'SELECT id, account_id, username, email, phone, password_hash, balance, is_admin, is_active, is_frozen, freeze_note, token_version FROM users WHERE email = ?';
       param = email.trim().toLowerCase();
     } else {
       // Normalize phone for lookup
@@ -191,7 +213,7 @@ router.post('/login', async (req, res) => {
       if (!phoneResult.valid) {
         return res.status(400).json({ success: false, message: 'Invalid phone number' });
       }
-      query = 'SELECT id, username, email, phone, password_hash, balance, is_admin, is_active, is_frozen, freeze_note, token_version FROM users WHERE phone = ?';
+      query = 'SELECT id, account_id, username, email, phone, password_hash, balance, is_admin, is_active, is_frozen, freeze_note, token_version FROM users WHERE phone = ?';
       param = phoneResult.phone;
     }
 
@@ -240,6 +262,7 @@ router.post('/login', async (req, res) => {
         token,
         user: {
           id: user.id,
+          accountId: user.account_id,
           username: user.username,
           email: user.email,
           phone: user.phone,
@@ -260,7 +283,7 @@ router.post('/login', async (req, res) => {
 router.get('/me', authenticateToken, async (req, res) => {
   try {
     const [users] = await db.pool.query(
-      `SELECT id, username, email, phone, balance, total_spent, total_earned, is_admin,
+      `SELECT id, account_id, username, email, phone, balance, total_spent, total_earned, is_admin,
               is_frozen, freeze_note, created_at
        FROM users WHERE id = ?`,
       [req.user.id]
@@ -275,6 +298,7 @@ router.get('/me', authenticateToken, async (req, res) => {
       success: true,
       data: {
         id: user.id,
+        accountId: user.account_id,
         username: user.username,
         email: user.email,
         phone: user.phone,

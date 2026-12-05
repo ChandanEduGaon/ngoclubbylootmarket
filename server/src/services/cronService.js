@@ -5,7 +5,6 @@ class CronService {
   constructor(io, ticketService = null) {
     this.io = io;
     this.ticketService = ticketService;
-    this.investService = null;
     this.configLoaded = false;
     this.scheduledJobs = [];
     this.jobRegistry = {}; // Maps job name to job_schedule id
@@ -27,16 +26,8 @@ class CronService {
     };
   }
 
-  setInvestService(svc) {
-    this.investService = svc;
-  }
-
   setTrackingService(svc) {
     this.trackingService = svc;
-  }
-
-  setPredictionService(svc) {
-    this.predictionService = svc;
   }
 
   // Load configuration from database
@@ -1072,22 +1063,6 @@ class CronService {
       }, { timezone })
     );
 
-    // Register and schedule Daily Investment Returns (00:30 daily)
-    if (this.investService) {
-      const investReturnsCron = '30 0 * * *';
-      await this.registerJob('daily_invest_returns', 'invest_returns', investReturnsCron, null, { description: 'Daily investment metrics snapshot and returns distribution' });
-      this.scheduledJobs.push(
-        cron.schedule(investReturnsCron, async () => {
-          await this.executeWithLogging('daily_invest_returns', async () => {
-            const metrics = await this.investService.snapshotDailyMetrics();
-            const returns = await this.investService.calculateDailyReturns();
-            return { metrics, returns };
-          });
-        }, { timezone })
-      );
-      console.log('[CRON] Investment returns job scheduled at 00:30 daily');
-    }
-
     // Register and schedule Daily Winners Cleanup (01:00 daily)
     const winnersCleanupCron = '0 1 * * *';
     await this.registerJob('daily_winners_cleanup', 'maintenance', winnersCleanupCron, null, { description: 'Delete winner rows older than 1 day' });
@@ -1103,10 +1078,6 @@ class CronService {
       }, { timezone })
     );
     console.log('[CRON] Winners cleanup job scheduled at 01:00 daily');
-
-    // The scheduled Prediction Module (Telegram broadcast slot jobs) was
-    // removed. Only the admin's manual Custom Prediction rig remains, which is
-    // triggered on-demand from the admin UI — no cron jobs are needed for it.
 
     // Register and schedule Tracking Aggregation & Cleanup (02:00 daily)
     if (this.trackingService) {

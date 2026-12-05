@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { FiFileText, FiCheck } from 'react-icons/fi';
+import { FiFileText, FiCheck } from '../icons/fi';
 import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
 
@@ -121,7 +121,7 @@ function Terms() {
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5 sm:p-6 mb-6"
+        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 sm:p-5 mb-5"
       >
         <p className="text-gray-400 text-sm sm:text-base leading-relaxed">
           Welcome to NGO Club. These Terms of Service govern your use of our platform and services.
@@ -138,9 +138,9 @@ function Terms() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.05 }}
-            className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5 sm:p-6"
+            className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 sm:p-5"
           >
-            <h2 className="text-lg font-bold text-white mb-3">{section.title}</h2>
+            <h2 className="text-lg font-semibold text-white mb-3">{section.title}</h2>
             <div className="text-gray-400 text-sm sm:text-base leading-relaxed whitespace-pre-line">
               {section.content}
             </div>
@@ -153,11 +153,11 @@ function Terms() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.6 }}
-        className="mt-6 bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-5 sm:p-6 text-center"
+        className="mt-5 bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-4 sm:p-5 text-center"
       >
         <div className="flex items-center justify-center gap-2 mb-2">
           <FiCheck className="w-5 h-5 text-accent" />
-          <h3 className="text-lg font-bold text-white">Your Agreement</h3>
+          <h3 className="text-lg font-semibold text-white">Your Agreement</h3>
         </div>
         <p className="text-gray-400 text-sm sm:text-base max-w-2xl mx-auto">
           By creating an account or using NGO Club, you acknowledge that you have read, understood,

@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { FiFileText, FiCheck, FiAlertTriangle, FiAward, FiUsers, FiDollarSign, FiClock, FiTrendingUp, FiHeart, FiShield, FiRefreshCw } from 'react-icons/fi';
+import { FiFileText, FiCheck, FiAlertTriangle, FiAward, FiUsers, FiDollarSign, FiClock, FiTrendingUp, FiHeart, FiShield, FiRefreshCw } from '../icons/fi';
 import { GiTwoCoins } from 'react-icons/gi';
 import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
@@ -124,20 +124,20 @@ function Rules() {
       <PageHeader icon={FiFileText} title="Rules" description="How the platform works" />
 
       {/* Rules Grid */}
-      <div className="grid sm:grid-cols-2 gap-4 sm:gap-6 mb-8">
+      <div className="grid sm:grid-cols-2 gap-4 sm:gap-5 mb-6">
         {rules.map((section, index) => (
           <motion.div
             key={section.title}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.1 }}
-            className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 p-5 sm:p-6"
+            className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 p-4 sm:p-5"
           >
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
                 <section.icon className="w-5 h-5 text-accent" />
               </div>
-              <h3 className="text-lg font-bold text-white">{section.title}</h3>
+              <h3 className="text-lg font-semibold text-white">{section.title}</h3>
             </div>
             <ul className="space-y-3">
               {section.items.map((item, i) => (
@@ -156,13 +156,13 @@ function Rules() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.4 }}
-        className="bg-red-500/5 rounded-lg sm:rounded-lg border border-red-500/20 p-5 sm:p-6 mb-8"
+        className="bg-red-500/5 rounded-lg sm:rounded-lg border border-red-500/20 p-4 sm:p-5 mb-6"
       >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
             <FiAlertTriangle className="w-5 h-5 text-red-400" />
           </div>
-          <h3 className="text-lg font-bold text-white">Prohibited Actions</h3>
+          <h3 className="text-lg font-semibold text-white">Prohibited Actions</h3>
         </div>
         <p className="text-gray-400 text-sm mb-4">
           The following actions are strictly prohibited and may result in account suspension:
@@ -182,13 +182,13 @@ function Rules() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.5 }}
-        className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 p-5 sm:p-6 mb-8"
+        className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 p-4 sm:p-5 mb-6"
       >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
             <FiShield className="w-5 h-5 text-accent" />
           </div>
-          <h3 className="text-lg font-bold text-white">Dispute Resolution</h3>
+          <h3 className="text-lg font-semibold text-white">Dispute Resolution</h3>
         </div>
         <ul className="space-y-3">
           {[
@@ -212,9 +212,9 @@ function Rules() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.6 }}
-        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg sm:rounded-lg border border-accent/20 p-5 sm:p-6 text-center"
+        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg sm:rounded-lg border border-accent/20 p-4 sm:p-5 text-center"
       >
-        <h3 className="text-lg font-bold text-white mb-2">
+        <h3 className="text-lg font-semibold text-white mb-2">
           Provably Fair Gaming
         </h3>
         <p className="text-gray-400 text-sm sm:text-base max-w-2xl mx-auto">

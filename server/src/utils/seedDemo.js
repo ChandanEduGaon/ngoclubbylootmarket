@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const db = require('../config/database');
+const { nextAccountId } = require('./accountId');
 
 const seedDemo = async () => {
   try {
@@ -58,9 +59,9 @@ const seedDemo = async () => {
       // Create one test user (development only)
       const passwordHash = await bcrypt.hash('test123', 10);
       await db.pool.query(
-        `INSERT INTO users (username, email, password_hash, balance, total_spent, total_earned)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        ['test_user', 'test@loot.com', passwordHash, 100, 0, 0]
+        `INSERT INTO users (account_id, username, email, password_hash, balance, total_spent, total_earned)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [await nextAccountId(), 'test_user', 'test@loot.com', passwordHash, 100, 0, 0]
       );
       console.log('[SEED] Test user created: test@loot.com / test123');
     }

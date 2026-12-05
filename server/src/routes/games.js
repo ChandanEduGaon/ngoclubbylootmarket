@@ -150,73 +150,22 @@ router.post('/balloon-pop', async (req, res) => {
   }
 });
 
-// Play dragon tower
-router.post('/dragon-tower', async (req, res) => {
+// Play limbo
+router.post('/limbo', async (req, res) => {
   try {
-    const { amount, targetFloors } = req.body;
-
-    if (!amount || !targetFloors) {
-      return res.status(400).json({ success: false, message: 'Amount and target floors are required' });
-    }
-
-    const betAmount = parseFloat(amount);
-    if (isNaN(betAmount) || betAmount <= 0) {
+    const betAmount = parseFloat(req.body?.amount);
+    const target = parseFloat(req.body?.target);
+    if (!Number.isFinite(betAmount) || betAmount <= 0) {
       return res.status(400).json({ success: false, message: 'Invalid bet amount' });
     }
-
-    const floors = parseInt(targetFloors);
-    if (isNaN(floors) || floors < 1 || floors > 8) {
-      return res.status(400).json({ success: false, message: 'Target floors must be 1-8' });
+    if (!Number.isFinite(target)) {
+      return res.status(400).json({ success: false, message: 'Pick a target multiplier' });
     }
-
     const gameService = req.app.get('gameService');
-    const result = await gameService.playDragonTower(req.user.id, betAmount, floors);
-
-    res.json({
-      success: true,
-      message: result.isWin ? `You conquered ${floors} floors and won ${result.winAmount} Z!` : 'The dragon got you!',
-      data: result
-    });
+    const result = await gameService.playLimbo(req.user.id, betAmount, target);
+    res.json({ success: true, data: result });
   } catch (error) {
-    console.error('Dragon tower error:', error);
-    res.status(400).json({ success: false, message: error.message });
-  }
-});
-
-// Play ice field
-router.post('/ice-field', async (req, res) => {
-  try {
-    const { amount, difficulty, targetRows } = req.body;
-
-    if (!amount || !difficulty || !targetRows) {
-      return res.status(400).json({ success: false, message: 'Amount, difficulty, and target rows are required' });
-    }
-
-    const betAmount = parseFloat(amount);
-    if (isNaN(betAmount) || betAmount <= 0) {
-      return res.status(400).json({ success: false, message: 'Invalid bet amount' });
-    }
-
-    const diff = parseInt(difficulty);
-    if (isNaN(diff) || diff < 1 || diff > 3) {
-      return res.status(400).json({ success: false, message: 'Difficulty must be 1-3' });
-    }
-
-    const rows = parseInt(targetRows);
-    if (isNaN(rows) || rows < 1 || rows > 5) {
-      return res.status(400).json({ success: false, message: 'Target rows must be 1-5' });
-    }
-
-    const gameService = req.app.get('gameService');
-    const result = await gameService.playIceField(req.user.id, betAmount, diff, rows);
-
-    res.json({
-      success: true,
-      message: result.isWin ? `You crossed the ice and won ${result.winAmount} Z!` : 'You fell through the ice!',
-      data: result
-    });
-  } catch (error) {
-    console.error('Ice field error:', error);
+    console.error('Limbo error:', error);
     res.status(400).json({ success: false, message: error.message });
   }
 });
@@ -268,32 +217,6 @@ router.post('/egg-hatch', async (req, res) => {
     });
   } catch (error) {
     console.error('Egg hatch error:', error);
-    res.status(400).json({ success: false, message: error.message });
-  }
-});
-
-// Play fuse
-router.post('/fuse', async (req, res) => {
-  try {
-    const { amount, cashoutMultiplier } = req.body;
-    if (!amount || !cashoutMultiplier) return res.status(400).json({ success: false, message: 'Amount and cut point are required' });
-
-    const betAmount = parseFloat(amount);
-    if (isNaN(betAmount) || betAmount <= 0) return res.status(400).json({ success: false, message: 'Invalid bet amount' });
-
-    const target = parseFloat(cashoutMultiplier);
-    if (isNaN(target) || target < 1.1 || target > 50) return res.status(400).json({ success: false, message: 'Cut point must be between 1.1x and 50x' });
-
-    const gameService = req.app.get('gameService');
-    const result = await gameService.playFuse(req.user.id, betAmount, target);
-
-    res.json({
-      success: true,
-      message: result.isWin ? `Cut in time! Won ${result.winAmount} Z!` : 'BOOM! The fuse ran out!',
-      data: result
-    });
-  } catch (error) {
-    console.error('Fuse error:', error);
     res.status(400).json({ success: false, message: error.message });
   }
 });
@@ -430,72 +353,6 @@ router.get('/uno-king/my-bets', async (req, res) => {
   }
 });
 
-// ── Shuffle Card (server-authoritative 60s round-based 52-card lottery) ──
-
-router.get('/shuffle-card/state', async (req, res) => {
-  try {
-    const svc = req.app.get('shuffleCardService');
-    res.json({
-      success: true,
-      data: {
-        rounds: svc?.getAllRoundStates() || {},
-        cardCountTypes: svc?.getCardCountTypes() || [1, 2, 3, 4],
-        lanes: svc?.getLanes?.() || null,
-        multipliers: svc?.getMultipliers() || null,
-      },
-    });
-  } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
-  }
-});
-
-router.post('/shuffle-card/bet', async (req, res) => {
-  try {
-    const svc = req.app.get('shuffleCardService');
-    if (!svc) return res.status(500).json({ success: false, message: 'Shuffle Card not running' });
-    const result = await svc.placeBet(req.user.id, req.body || {});
-    res.json({
-      success: true,
-      message: 'Bet placed',
-      data: {
-        ...result,
-        game_type: 'shuffle_card',
-        bet_amount: result.amount,
-      },
-    });
-  } catch (error) {
-    console.error('[SHUFFLE] placeBet error:', error.message, '\n  payload:', JSON.stringify(req.body));
-    res.status(400).json({ success: false, message: error.message });
-  }
-});
-
-router.get('/shuffle-card/history', async (req, res) => {
-  try {
-    const svc = req.app.get('shuffleCardService');
-    const page = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 20;
-    const cardCountType = req.query.type ? parseInt(req.query.type, 10) : null;
-    const data = svc
-      ? await svc.getRoundHistory({ page, limit, cardCountType })
-      : { items: [], page, limit, total: 0, totalPages: 1 };
-    res.json({ success: true, data });
-  } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
-  }
-});
-
-router.get('/shuffle-card/my-bets', async (req, res) => {
-  try {
-    const svc = req.app.get('shuffleCardService');
-    const limit = parseInt(req.query.limit, 10) || 20;
-    const cardCountType = req.query.type ? parseInt(req.query.type, 10) : null;
-    const data = svc ? await svc.getMyBets(req.user.id, limit, cardCountType) : [];
-    res.json({ success: true, data });
-  } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
-  }
-});
-
 // Get game history
 router.get('/history', async (req, res) => {
   try {
@@ -520,5 +377,151 @@ router.get('/stats', async (req, res) => {
     res.status(400).json({ success: false, message: error.message });
   }
 });
+
+// ── Sky Jet (crash game, server-authoritative; see services/crashService.js) ──
+// Live round events arrive over the "crash" socket room; these endpoints carry
+// player actions and history. Bet/cash-out stay on REST so authenticateToken's
+// frozen-account and token-version checks apply.
+
+const crashSvc = (req, res) => {
+  const svc = req.app.get('crashService');
+  if (!svc) res.status(503).json({ success: false, message: 'Sky Jet is not running' });
+  return svc;
+};
+
+router.get('/crash/state', (req, res) => {
+  const svc = crashSvc(req, res);
+  if (!svc) return;
+  res.json({ success: true, data: svc.getState(req.user.id) });
+});
+
+router.post('/crash/bet', async (req, res) => {
+  const svc = crashSvc(req, res);
+  if (!svc) return;
+  try {
+    const result = await svc.placeBet(req.user.id, req.body || {});
+    res.json({ success: true, data: { ...result, game_type: 'crash', bet_amount: result.bet.amount } });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/crash/cancel', async (req, res) => {
+  const svc = crashSvc(req, res);
+  if (!svc) return;
+  try {
+    res.json({ success: true, data: await svc.cancelBet(req.user.id, req.body?.betId) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/crash/cashout', async (req, res) => {
+  const svc = crashSvc(req, res);
+  if (!svc) return;
+  try {
+    res.json({ success: true, data: await svc.cashout(req.user.id, req.body?.betId) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+router.get('/crash/my-bets', async (req, res) => {
+  const svc = crashSvc(req, res);
+  if (!svc) return;
+  try {
+    res.json({ success: true, data: await svc.getMyBets(req.user.id, req.query.limit) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+// (GET /crash/round/:id is public — registered in index.js before this router.)
+
+// ── Options Trade (server-authoritative price; see services/optionsService.js) ──
+// The price streams over the "options" socket room; trades stay on REST so
+// authenticateToken's frozen-account and token-version checks apply.
+const optionsSvc = (req, res) => {
+  const svc = req.app.get('optionsService');
+  if (!svc) res.status(503).json({ success: false, message: 'Options Trade is not running' });
+  return svc;
+};
+
+router.get('/options/state', (req, res) => {
+  const svc = optionsSvc(req, res);
+  if (!svc) return;
+  res.json({ success: true, data: svc.getState(req.user.id) });
+});
+
+router.post('/options/trade', async (req, res) => {
+  const svc = optionsSvc(req, res);
+  if (!svc) return;
+  try {
+    res.json({ success: true, data: await svc.placeTrade(req.user.id, req.body || {}) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+router.get('/options/my-trades', async (req, res) => {
+  const svc = optionsSvc(req, res);
+  if (!svc) return;
+  try {
+    res.json({ success: true, data: await svc.getMyTrades(req.user.id, req.query.limit) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+// ── Live Casino tables (shared server-run rounds; see services/liveTableService.js) ──
+// Round events arrive over each game's socket room; chips go over REST so
+// authenticateToken's frozen-account and token-version checks apply.
+// (GET /<game>/round/:id is public — registered in index.js before this router.)
+function liveTableRoutes(path, serviceName, label, gameType) {
+  const svcOf = (req, res) => {
+    const svc = req.app.get(serviceName);
+    if (!svc) res.status(503).json({ success: false, message: `${label} is not running` });
+    return svc;
+  };
+  const handle = (fn) => async (req, res) => {
+    const svc = svcOf(req, res);
+    if (!svc) return;
+    try {
+      res.json({ success: true, data: await fn(svc, req) });
+    } catch (error) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  };
+  router.get(`/${path}/state`, handle((svc, req) => svc.getState(req.user.id)));
+  router.post(`/${path}/bet`, handle(async (svc, req) => {
+    const result = await svc.placeBets(req.user.id, req.body || {});
+    return { ...result, game_type: gameType, bet_amount: result.placed };
+  }));
+  router.post(`/${path}/undo`, handle((svc, req) => svc.undo(req.user.id, req.body || {})));
+  router.post(`/${path}/clear`, handle((svc, req) => svc.clear(req.user.id, req.body || {})));
+  router.get(`/${path}/my-rounds`, handle((svc, req) => svc.getMyRounds(req.user.id, req.query.limit)));
+}
+
+// ── Live Casino: Jewels slot (each spin drawn and settled by the server; services/jewelsService.js) ──
+router.get('/jewels/state', async (req, res) => {
+  try {
+    res.json({ success: true, data: await req.app.get('jewelsService').getState(req.user.id) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+router.post('/jewels/spin', async (req, res) => {
+  try {
+    // amount is ignored while the player has free spins left (they play at their trigger bet);
+    // free: true = the page's automatic free spin, refused (no debit) if none are left
+    const data = await req.app.get('jewelsService').spin(req.user.id, req.body?.amount, { expectFree: req.body?.free === true });
+    res.json({ success: true, data });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message, ...(error.free ? { free: error.free } : {}) });
+  }
+});
+
+liveTableRoutes('roulette', 'rouletteService', 'Roulette', 'roulette');
+liveTableRoutes('bigsix', 'bigsixService', 'Big Six', 'big_six');
 
 module.exports = router;

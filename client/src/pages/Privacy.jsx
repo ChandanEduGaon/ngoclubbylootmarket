@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { FiShield, FiLock, FiEye, FiDatabase, FiMail, FiGlobe } from 'react-icons/fi';
+import { FiShield, FiLock, FiEye, FiDatabase, FiMail, FiGlobe } from '../icons/fi';
 import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
 
@@ -78,7 +78,7 @@ function Privacy() {
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 p-5 sm:p-6 mb-6"
+        className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 p-4 sm:p-5 mb-5"
       >
         <p className="text-gray-400 text-sm sm:text-base leading-relaxed">
           At NGO Club, we take your privacy seriously. This Privacy Policy explains how we collect,
@@ -95,13 +95,13 @@ function Privacy() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.1 }}
-            className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 p-5 sm:p-6"
+            className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 p-4 sm:p-5"
           >
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
                 <section.icon className="w-5 h-5 text-accent" />
               </div>
-              <h2 className="text-lg font-bold text-white">{section.title}</h2>
+              <h2 className="text-lg font-semibold text-white">{section.title}</h2>
             </div>
             <div className="text-gray-400 text-sm sm:text-base leading-relaxed whitespace-pre-line">
               {section.content}
@@ -115,9 +115,9 @@ function Privacy() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.6 }}
-        className="mt-6 bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg sm:rounded-lg border border-accent/20 p-5 sm:p-6"
+        className="mt-5 bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg sm:rounded-lg border border-accent/20 p-4 sm:p-5"
       >
-        <h3 className="text-lg font-bold text-white mb-3">Your Rights</h3>
+        <h3 className="text-lg font-semibold text-white mb-3">Your Rights</h3>
         <p className="text-gray-400 text-sm sm:text-base mb-4">
           You have the right to:
         </p>
@@ -143,13 +143,13 @@ function Privacy() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.7 }}
-        className="mt-6 p-5 sm:p-6 bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 text-center"
+        className="mt-5 p-4 sm:p-5 bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 text-center"
       >
-        <h3 className="text-lg font-bold text-white mb-2">Questions?</h3>
+        <h3 className="text-lg font-semibold text-white mb-2">Questions?</h3>
         <p className="text-gray-400 text-sm sm:text-base mb-4">
           If you have any questions about this Privacy Policy, please contact us.
         </p>
-        <button className="px-6 py-3 bg-accent text-dark-900 font-semibold rounded-lg hover:bg-accent/90 transition-colors">
+        <button className="px-5 py-3 bg-accent text-dark-900 font-semibold rounded-lg hover:bg-accent/90 transition-colors">
           Contact Privacy Team
         </button>
       </motion.div>

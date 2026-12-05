@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700;800;900&family=Oswald:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -10,19 +10,34 @@
     border-color: #21262d;
   }
 
+  /* Squircle corners on every rounded element. Only affects corners that
+     already have a border-radius; browsers without corner-shape support
+     keep normal round corners. */
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+  }
+
+  /* Keep circles and pills round: rounded-full (+ side variants) and inline 50% radii. */
+  [class*="rounded-full"],
+  [class*="rounded-t-full"],
+  [class*="rounded-b-full"],
+  [class*="rounded-l-full"],
+  [class*="rounded-r-full"],
+  [style*="border-radius: 50%"] {
+    corner-shape: round;
+  }
+
   html {
     @apply scroll-smooth antialiased;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    background-color: #0a0e13;
+    background-color: #041b29;
     color: #f3f4f6;
-    font-family: 'Inter', system-ui, sans-serif;
-    background-image:
-      radial-gradient(ellipse 80% 80% at 50% -20%, rgba(0, 212, 170, 0.08), transparent),
-      radial-gradient(ellipse 60% 40% at 100% 0%, rgba(139, 92, 246, 0.05), transparent);
-    background-attachment: fixed;
+    font-family: 'Rubik', system-ui, sans-serif;
   }
 
   /* Global saturation boost.
@@ -37,6 +52,30 @@
     backdrop-filter: saturate(1.6);
     -webkit-backdrop-filter: saturate(1.6);
     z-index: 2147483646;
+  }
+
+  /* Every button and tab on the site has 15px corners (overrides the rounded-* class on it):
+     <button>s, ARIA tabs, the .btn classes, and links styled as buttons (a fixed-height
+     flex link with a fill). Fully round controls (switches, circular icons, dots) and
+     square-cornered ones (rounded-none) keep their shape. */
+  button:not(.rounded-full):not(.rounded-none):not([role='switch']),
+  [role='tab']:not(.rounded-full),
+  .btn:not(.rounded-full),
+  .btn-premium:not(.rounded-full),
+  a:is(.flex, .inline-flex):is([class*=' h-'], [class^='h-']):is([class*='bg-'], [class*='border']):not(.rounded-full):not(.rounded-none) {
+    border-radius: 15px;
+  }
+
+  /* Hide the up/down spinner arrows on number inputs (bet amounts, targets, stop-at-profit…).
+     Typing and the -/+ stepper buttons still work. */
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
   }
 
   ::selection {
@@ -498,4 +537,82 @@
 .page-exit-active {
   opacity: 0;
   transition: opacity 200ms;
+}
+/* Larger corner radii app-wide (squircle corners read tighter than round ones).
+   Plain CSS after the Tailwind layers so it overrides the default radius scale
+   without needing a Tailwind config reload. rounded-full / rounded-none untouched. */
+.rounded-sm  { border-radius: 6px; }
+.rounded     { border-radius: 8px; }
+.rounded-md  { border-radius: 12px; }
+.rounded-lg  { border-radius: 16px; }
+.rounded-xl  { border-radius: 20px; }
+.rounded-2xl { border-radius: 26px; }
+.rounded-3xl { border-radius: 34px; }
+
+.rounded-t   { border-top-left-radius: 8px;  border-top-right-radius: 8px; }
+.rounded-b   { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }
+.rounded-l   { border-top-left-radius: 8px;  border-bottom-left-radius: 8px; }
+.rounded-r   { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+.rounded-b-md  { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+.rounded-t-2xl { border-top-left-radius: 26px; border-top-right-radius: 26px; }
+.rounded-br-2xl { border-bottom-right-radius: 26px; }
+
+@media (min-width: 640px) {
+  .sm\:rounded-lg { border-radius: 16px; }
+}
+
+/* Mobile: while the app-download banner is showing (Home adds this class),
+   lift the floating chat/social buttons above it so they don't cover it. */
+@media (max-width: 1023px) {
+  body.apk-banner-open .floating-social {
+    bottom: calc(9.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Phones on a game page: the floating back button (Layout) sits over the
+   container's top-left corner, so the game header bar starts after it. */
+@media (max-width: 767px) {
+  [data-game-shell]:not(:fullscreen) [data-game-header] {
+    padding-left: 2.75rem;
+  }
+}
+
+/* Phones on a game page: the game container fills the whole screen, edge to
+   edge (no page padding, corners or border), clear of the notch and the
+   home indicator. */
+@media (max-width: 767px) {
+  [data-game-shell]:not(:fullscreen) {
+    border-radius: 0;
+    border-width: 0;
+    min-height: 100dvh;
+    padding-top: calc(env(safe-area-inset-top) + 0.5rem);
+    padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem);
+    /* the hidden top row above it still adds the page's space-y gap */
+    margin-top: 0 !important;
+  }
+  :has(> [data-game-shell]:not(:fullscreen)) {
+    padding-bottom: 0 !important;
+  }
+}
+
+/* Deposit: the payment reference (UTR) field pulses green once a second
+   until the player starts typing (or focuses it). */
+@keyframes utr-glow {
+  0%, 100% {
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+  }
+  50% {
+    border-color: rgba(34, 197, 94, 0.7);
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18), 0 0 14px 2px rgba(34, 197, 94, 0.28);
+  }
+}
+.utr-glow:not(:focus) {
+  animation: utr-glow 1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .utr-glow:not(:focus) {
+    animation: none;
+    border-color: rgba(34, 197, 94, 0.6);
+  }
 }

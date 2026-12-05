@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiChevronLeft, FiChevronRight } from 'react-icons/fi';
+import { FiChevronLeft, FiChevronRight } from '../icons/fi';
 import { Link } from 'react-router-dom';
 import { getBanners } from '../services/api';
 
 const AUTO_INTERVAL = 5000;
 const SWIPE_THRESHOLD = 50;
 
-function BannerSlide({ banner, priority = false }) {
+function BannerSlide({ banner, priority = false, sizeClass = 'aspect-[16/9] rounded-xl' }) {
   const inner = (
-    <div className="relative w-full aspect-[16/9] overflow-hidden rounded-xl bg-dark-700 select-none">
+    <div className={`relative w-full ${sizeClass} overflow-hidden bg-dark-700 select-none`}>
       <img
         src={banner.image_url}
         alt={banner.title || 'banner'}
@@ -37,21 +37,22 @@ function BannerSlide({ banner, priority = false }) {
   const isExternal = /^https?:\/\//i.test(banner.link_url);
   if (isExternal) {
     return (
-      <a href={banner.link_url} target="_blank" rel="noopener noreferrer" className="block">
+      <a href={banner.link_url} target="_blank" rel="noopener noreferrer" className="block h-full">
         {inner}
       </a>
     );
   }
-  return <Link to={banner.link_url} className="block">{inner}</Link>;
+  return <Link to={banner.link_url} className="block h-full">{inner}</Link>;
 }
 
-export default function BannerCarousel() {
+// sizeClass: size of each slide (default 16:9). fallback: rendered when the
+// admin has not uploaded any banners.
+export default function BannerCarousel({ sizeClass, className = '', fallback = null }) {
   const [banners, setBanners] = useState([]);
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(1);
   const [paused, setPaused] = useState(false);
-  const touchStartX = useRef(null);
-  const touchDeltaX = useRef(0);
+  const dragged = useRef(false);
 
   useEffect(() => {
     getBanners()
@@ -72,16 +73,17 @@ export default function BannerCarousel() {
       .catch(() => {});
   }, []);
 
+  // Auto-slide. Depends on index so the timer restarts after any manual change.
   useEffect(() => {
     if (paused || banners.length <= 1) return;
-    const id = setInterval(() => {
+    const id = setTimeout(() => {
       setDirection(1);
       setIndex((i) => (i + 1) % banners.length);
     }, AUTO_INTERVAL);
-    return () => clearInterval(id);
-  }, [paused, banners.length]);
+    return () => clearTimeout(id);
+  }, [paused, banners.length, index]);
 
-  if (banners.length === 0) return null;
+  if (banners.length === 0) return fallback;
 
   const goTo = (next) => {
     if (banners.length === 0) return;
@@ -93,28 +95,24 @@ export default function BannerCarousel() {
   const next = () => goTo(index + 1);
   const prev = () => goTo(index - 1);
 
-  const onTouchStart = (e) => {
-    touchStartX.current = e.touches[0].clientX;
-    touchDeltaX.current = 0;
-    setPaused(true);
-  };
-  const onTouchMove = (e) => {
-    if (touchStartX.current == null) return;
-    touchDeltaX.current = e.touches[0].clientX - touchStartX.current;
-  };
-  const onTouchEnd = () => {
-    const delta = touchDeltaX.current;
-    touchStartX.current = null;
-    touchDeltaX.current = 0;
-    setPaused(false);
-    if (Math.abs(delta) < SWIPE_THRESHOLD) return;
-    if (delta < 0) next(); else prev();
-  };
+  // Swipe (touch) and drag (mouse) both go through framer-motion's drag, so a
+  // swipe changes slide exactly once. Touch only pauses auto-slide meanwhile.
+  const onTouchStart = () => setPaused(true);
+  const onTouchEnd = () => setPaused(false);
 
   const onDragEnd = (_, info) => {
     setPaused(false);
+    if (Math.abs(info.offset.x) > 5) dragged.current = true;
     if (Math.abs(info.offset.x) < SWIPE_THRESHOLD) return;
     if (info.offset.x < 0) next(); else prev();
+  };
+  // Don't open the banner's link when the gesture was a drag/swipe.
+  const onClickCapture = (e) => {
+    if (dragged.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      dragged.current = false;
+    }
   };
 
   const slideVariants = {
@@ -127,14 +125,14 @@ export default function BannerCarousel() {
 
   return (
     <div
-      className="relative"
+      className={`group/banner relative touch-pan-y ${className}`}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
+      onClickCapture={onClickCapture}
     >
-      <div className="relative overflow-hidden rounded-xl">
+      <div className="relative overflow-hidden rounded-[inherit] h-full">
         <AnimatePresence initial={false} custom={direction} mode="popLayout">
           <motion.div
             key={banner.id}
@@ -149,29 +147,34 @@ export default function BannerCarousel() {
             dragElastic={0.2}
             onDragStart={() => setPaused(true)}
             onDragEnd={onDragEnd}
-            className="cursor-grab active:cursor-grabbing"
+            className="cursor-grab active:cursor-grabbing h-full"
           >
-            <BannerSlide banner={banner} priority={index === 0} />
+            <BannerSlide banner={banner} priority={index === 0} sizeClass={sizeClass} />
           </motion.div>
         </AnimatePresence>
       </div>
 
       {banners.length > 1 && (
         <>
-          <button
-            onClick={prev}
-            aria-label="Previous banner"
-            className="hidden sm:flex items-center justify-center absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 text-white backdrop-blur-sm border border-white/10"
-          >
-            <FiChevronLeft className="w-5 h-5" />
-          </button>
-          <button
-            onClick={next}
-            aria-label="Next banner"
-            className="hidden sm:flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 text-white backdrop-blur-sm border border-white/10"
-          >
-            <FiChevronRight className="w-5 h-5" />
-          </button>
+          {/* Dark corner fade behind the arrows, fades in with them on hover */}
+          <div className="pointer-events-none absolute inset-0 z-[2] hidden md:block opacity-0 transition-opacity duration-300 group-hover/banner:opacity-100 bg-[radial-gradient(130%_120%_at_100%_100%,rgba(0,0,0,0.75)_0%,rgba(0,0,0,0.35)_28%,transparent_50%)]" />
+          {/* Prev / next — bottom-right corner; shown on hover (desktop); swipe on mobile */}
+          <div className="absolute z-[3] right-3 bottom-3 hidden md:flex gap-1.5 p-1.5 rounded-[22px] bg-white/10 backdrop-blur-md opacity-0 translate-y-1 transition duration-200 group-hover/banner:opacity-100 group-hover/banner:translate-y-0 focus-within:opacity-100 focus-within:translate-y-0">
+            <button
+              onClick={prev}
+              aria-label="Previous banner"
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-2xl bg-white/15 hover:bg-white/30 text-white flex items-center justify-center transition-colors"
+            >
+              <FiChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              onClick={next}
+              aria-label="Next banner"
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-2xl bg-white/25 hover:bg-white/40 text-white flex items-center justify-center transition-colors"
+            >
+              <FiChevronRight className="w-5 h-5" />
+            </button>
+          </div>
 
           <div className="absolute bottom-2 left-0 right-0 flex items-center justify-center gap-1.5 pointer-events-none">
             {banners.map((b, i) => (

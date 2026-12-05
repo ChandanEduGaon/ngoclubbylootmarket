@@ -25,14 +25,6 @@ const settingIcons = {
   // Referral
   referral_commission_rate: FiShare2,
 
-  // Investment
-  invest_enabled: FiToggleRight,
-  invest_min_amount: FiTrendingUp,
-  invest_max_amount: FiTrendingUp,
-  invest_max_per_user: FiTrendingUp,
-  invest_base_rate_min: FiPercent,
-  invest_base_rate_max: FiPercent,
-  invest_early_withdraw_penalty: FiPercent,
 
   // Activity Feed
   activity_enabled: FiToggleRight,
@@ -59,6 +51,15 @@ const settingIcons = {
   bonus_daily_cooldown_hours: FiClock,
   bonus_weekly_cooldown_hours: FiClock,
   bonus_monthly_cooldown_hours: FiClock,
+  bonus_cashback_percent: FiGift,
+  bonus_cashback_cap: FiGift,
+  bonus_cashback_min_loss: FiGift,
+  bonus_cashback_cooldown_hours: FiClock,
+  bonus_reload_percent: FiGift,
+  bonus_reload_cap: FiGift,
+  bonus_reload_min_deposit: FiGift,
+  bonus_reload_cooldown_hours: FiClock,
+  bonus_milestones: FiGift,
 
   // Session hours
   session_1_generate_hour: FiClock,
@@ -92,14 +93,6 @@ const settingLabels = {
   // Referral
   referral_commission_rate: 'Referral Commission Rate (%)',
 
-  // Investment
-  invest_enabled: 'Investments Enabled',
-  invest_min_amount: 'Min Investment Amount',
-  invest_max_amount: 'Max Investment Amount',
-  invest_max_per_user: 'Max Total Per User',
-  invest_base_rate_min: 'Base Rate Min (daily)',
-  invest_base_rate_max: 'Base Rate Max (daily)',
-  invest_early_withdraw_penalty: 'Early Withdraw Penalty',
 
   // Activity Feed
   activity_enabled: 'Activity Feed Enabled',
@@ -126,6 +119,15 @@ const settingLabels = {
   bonus_daily_cooldown_hours: 'Daily Cooldown (hours)',
   bonus_weekly_cooldown_hours: 'Weekly Cooldown (hours)',
   bonus_monthly_cooldown_hours: 'Monthly Cooldown (hours)',
+  bonus_cashback_percent: "Cashback % of Net Losses (0 = off)",
+  bonus_cashback_cap: "Cashback Max per Claim (Z)",
+  bonus_cashback_min_loss: "Cashback Minimum Net Loss (Z)",
+  bonus_cashback_cooldown_hours: "Cashback Cooldown / Window (hours)",
+  bonus_reload_percent: "Reload % of Deposits (0 = off)",
+  bonus_reload_cap: "Reload Max per Claim (Z)",
+  bonus_reload_min_deposit: "Reload Minimum Deposits (Z)",
+  bonus_reload_cooldown_hours: "Reload Cooldown / Window (hours)",
+  bonus_milestones: "Wager Milestones (JSON: [{\"wager\":1000,\"reward\":10}, …])",
 
   // Session 1
   session_1_generate_hour: 'Session 1 Generate Hour',
@@ -149,9 +151,8 @@ const settingCategories = {
   'Cron Configuration': ['cron_enabled', 'auto_reveal_enabled', 'total_digits', 'timezone'],
   'Prize Settings': ['exact_match_multiplier', 'near_match_multiplier', 'vote_reward'],
   'Referral Settings': ['referral_commission_rate'],
-  'Investment Settings': ['invest_enabled', 'invest_min_amount', 'invest_max_amount', 'invest_max_per_user', 'invest_base_rate_min', 'invest_base_rate_max', 'invest_early_withdraw_penalty'],
   'Live Activity Feed': ['activity_enabled', 'activity_frequency_min', 'activity_frequency_max', 'activity_amount_digits_min', 'activity_amount_digits_max', 'activity_weight_vote', 'activity_weight_buy', 'activity_weight_sell', 'activity_weight_win', 'activity_weight_zynk_buy', 'activity_weight_transfer', 'activity_weight_withdrawal', 'activity_weight_game_win', 'activity_weight_game_play'],
-  'Bonus Settings': ['bonus_daily_amount', 'bonus_weekly_amount', 'bonus_monthly_amount', 'bonus_first_deposit_multiplier', 'bonus_first_deposit_cap', 'bonus_daily_cooldown_hours', 'bonus_weekly_cooldown_hours', 'bonus_monthly_cooldown_hours'],
+  'Bonus Settings': ['bonus_daily_amount', 'bonus_weekly_amount', 'bonus_monthly_amount', 'bonus_first_deposit_multiplier', 'bonus_first_deposit_cap', 'bonus_daily_cooldown_hours', 'bonus_weekly_cooldown_hours', 'bonus_monthly_cooldown_hours', 'bonus_cashback_percent', 'bonus_cashback_cap', 'bonus_cashback_min_loss', 'bonus_cashback_cooldown_hours', 'bonus_reload_percent', 'bonus_reload_cap', 'bonus_reload_min_deposit', 'bonus_reload_cooldown_hours', 'bonus_milestones'],
   'Session 1 (Morning)': ['session_1_generate_hour', 'session_1_reveal_start_hour', 'session_1_reveal_end_hour'],
   'Session 2 (Evening)': ['session_2_generate_hour', 'session_2_reveal_start_hour', 'session_2_reveal_end_hour'],
   'Session 3 (Night)': ['session_3_generate_hour', 'session_3_reveal_start_hour', 'session_3_reveal_end_hour']

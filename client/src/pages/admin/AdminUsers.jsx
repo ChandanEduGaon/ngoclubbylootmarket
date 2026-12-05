@@ -1040,7 +1040,7 @@ function AdminUsers() {
                                   d.status === 'pending' || d.status === 'awaiting_approval' ? 'bg-amber-500/15 text-amber-300' :
                                   'bg-red-500/15 text-red-300'
                                 }`}>{d.status}</span>
-                                <span className="text-gray-400 truncate">{d.package_name || `Order #${d.id}`}</span>
+                                <span className="text-gray-400 truncate">{`Deposit #${d.id}`}</span>
                               </div>
                               <div className="flex items-center gap-3 flex-shrink-0">
                                 <span className="text-accent font-semibold">₹{Number(d.zynk_amount).toLocaleString('en-IN')}</span>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { GiTrophy, GiCrown, GiPodium } from 'react-icons/gi';
-import { FiChevronDown, FiAward } from 'react-icons/fi';
+import { FiChevronDown, FiAward } from '../icons/fi';
 import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
 
@@ -85,7 +85,7 @@ function Leaderboard() {
               transition={{ delay: orderIndex * 0.1 }}
               className={`${isFirst ? 'order-2' : orderIndex === 1 ? 'order-1' : 'order-3'}`}
             >
-              <div className={`relative p-3 sm:p-6 rounded-lg sm:rounded-lg border ${getRankBg(player.rank)} text-center ${isFirst ? 'pb-6 sm:pb-8' : ''}`}>
+              <div className={`relative p-3 sm:p-5 rounded-lg sm:rounded-lg border ${getRankBg(player.rank)} text-center ${isFirst ? 'pb-5 sm:pb-6' : ''}`}>
                 {/* Crown for #1 */}
                 {player.rank === 1 && (
                   <div className="absolute -top-3 sm:-top-4 left-1/2 -translate-x-1/2">
@@ -95,14 +95,14 @@ function Leaderboard() {
 
                 {/* Rank Badge */}
                 <div className={`w-10 h-10 sm:w-14 sm:h-14 mx-auto rounded-full bg-gradient-to-br ${getRankStyle(player.rank)} flex items-center justify-center mb-2 sm:mb-3 shadow-lg`}>
-                  <span className="text-lg sm:text-2xl font-bold text-dark-900">#{player.rank}</span>
+                  <span className="text-lg sm:text-2xl font-semibold text-dark-900">#{player.rank}</span>
                 </div>
 
                 {/* Username */}
-                <h3 className="text-xs sm:text-lg font-bold text-white truncate">{player.username}</h3>
+                <h3 className="text-xs sm:text-lg font-semibold text-white truncate">{player.username}</h3>
 
                 {/* Earnings */}
-                <p className="text-sm sm:text-2xl font-bold text-accent mt-1 sm:mt-2">
+                <p className="text-sm sm:text-2xl font-semibold text-accent mt-1 sm:mt-2">
                   {player.totalEarnings.toLocaleString()}
                 </p>
                 <p className="text-[10px] sm:text-xs text-gray-500">coins earned</p>
@@ -127,7 +127,7 @@ function Leaderboard() {
       {/* Rest of Leaderboard */}
       <div className="bg-dark-800/50 rounded-lg sm:rounded-lg border border-dark-400/30 overflow-hidden">
         {/* Table Header - Hidden on mobile */}
-        <div className="hidden sm:grid grid-cols-12 gap-4 px-6 py-4 bg-dark-700/30 border-b border-dark-400/30 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+        <div className="hidden sm:grid grid-cols-12 gap-4 px-5 py-4 bg-dark-700/30 border-b border-dark-400/30 text-xs font-semibold text-gray-500 uppercase tracking-wider">
           <div className="col-span-1">Rank</div>
           <div className="col-span-4">Player</div>
           <div className="col-span-2 text-right">Wins</div>
@@ -143,11 +143,11 @@ function Leaderboard() {
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: i * 0.02 }}
-              className="grid grid-cols-12 gap-2 sm:gap-4 px-3 sm:px-6 py-3 sm:py-4 hover:bg-dark-700/30 transition-colors items-center"
+              className="grid grid-cols-12 gap-2 sm:gap-4 px-3 sm:px-5 py-3 sm:py-4 hover:bg-dark-700/30 transition-colors items-center"
             >
               {/* Rank */}
               <div className="col-span-2 sm:col-span-1">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-dark-700/50 flex items-center justify-center text-xs sm:text-sm font-bold text-gray-400 border border-dark-400/30">
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-dark-700/50 flex items-center justify-center text-xs sm:text-sm font-semibold text-gray-400 border border-dark-400/30">
                   #{player.rank}
                 </div>
               </div>
@@ -165,7 +165,7 @@ function Leaderboard() {
 
               {/* Earnings */}
               <div className="col-span-3 sm:col-span-3 text-right">
-                <p className="text-accent font-bold text-sm sm:text-base">{player.totalEarnings.toLocaleString()}</p>
+                <p className="text-accent font-semibold text-sm sm:text-base">{player.totalEarnings.toLocaleString()}</p>
                 <p className="text-[10px] text-gray-500 sm:hidden">coins</p>
               </div>
 

@@ -19,16 +19,12 @@ const ADMIN_MODULES = [
   { key: 'winners',           label: 'Winners',           prefixes: ['/winners'] },
   { key: 'payment-templates', label: 'Payment Accounts',  prefixes: ['/payment-accounts', '/payment-settings'] },
   { key: 'prediction',        label: 'Prediction',        prefixes: ['/predictions'] },
-  { key: 'custom-prediction', label: 'Custom Prediction', prefixes: ['/predictions/custom'] },
   { key: 'smm-queue',         label: 'SMM Queue',         prefixes: ['/smm-queue'] },
   { key: 'users',             label: 'Users',             prefixes: ['/users'] },
-  { key: 'packages',          label: 'Packages',          prefixes: ['/packages'] },
-  { key: 'orders',            label: 'Orders',            prefixes: ['/orders'] },
   { key: 'payments',          label: 'Payments',          prefixes: ['/payments'] },
   { key: 'deposits',          label: 'Deposits',          prefixes: ['/deposits'] },
   { key: 'withdrawals',       label: 'Withdrawals',       prefixes: ['/withdrawals'] },
   { key: 'support',           label: 'Support',           prefixes: ['/support'] },
-  { key: 'investments',       label: 'Investments',       prefixes: ['/investments', '/investment-tiers', '/investment-settings', '/investment-stats'] },
   { key: 'notifications',     label: 'Notifications',     prefixes: ['/notifications'] },
   { key: 'analytics',         label: 'Analytics',         prefixes: ['/analytics', '/tracking', '/transactions'] },
   { key: 'social-links',      label: 'Social Links',      prefixes: ['/social-links'] },
@@ -47,7 +43,7 @@ const ALL_MODULE_KEYS = ADMIN_MODULES.map((m) => m.key);
 const WILDCARD = '*';
 
 // Flatten (prefix → module key) and sort by prefix length DESC so the most
-// specific prefix wins (e.g. '/predictions/custom' before '/predictions').
+// specific prefix wins (e.g. '/payment-settings/deposit' before '/payment-settings').
 const PREFIX_MAP = ADMIN_MODULES
   .flatMap((m) => m.prefixes.map((p) => ({ prefix: p, key: m.key })))
   .sort((a, b) => b.prefix.length - a.prefix.length);

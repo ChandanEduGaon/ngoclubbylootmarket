@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { FiHeart, FiAlertTriangle, FiCheckCircle, FiPhone, FiShield, FiClock, FiDollarSign, FiUsers } from 'react-icons/fi';
+import { FiHeart, FiAlertTriangle, FiCheckCircle, FiPhone, FiShield, FiClock, FiDollarSign, FiUsers } from '../icons/fi';
 import usePageTitle from '../hooks/usePageTitle';
 import PageHeader from '../components/PageHeader';
 
@@ -77,7 +77,7 @@ function ResponsibleGaming() {
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5 sm:p-6 mb-6"
+        className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 sm:p-5 mb-5"
       >
         <p className="text-gray-400 text-sm sm:text-base leading-relaxed">
           At NGO Club, we are committed to promoting responsible gaming. We believe gaming should
@@ -87,14 +87,14 @@ function ResponsibleGaming() {
       </motion.div>
 
       {/* Tips */}
-      <div className="grid sm:grid-cols-2 gap-4 mb-6">
+      <div className="grid sm:grid-cols-2 gap-4 mb-5">
         {tips.map((tip, index) => (
           <motion.div
             key={tip.title}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.1 }}
-            className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-5"
+            className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4"
           >
             <div className="flex items-center gap-3 mb-3">
               <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
@@ -112,13 +112,13 @@ function ResponsibleGaming() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3 }}
-        className="bg-red-500/5 rounded-lg border border-red-500/20 p-5 sm:p-6 mb-6"
+        className="bg-red-500/5 rounded-lg border border-red-500/20 p-4 sm:p-5 mb-5"
       >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
             <FiAlertTriangle className="w-5 h-5 text-red-400" />
           </div>
-          <h3 className="text-lg font-bold text-white">Warning Signs</h3>
+          <h3 className="text-lg font-semibold text-white">Warning Signs</h3>
         </div>
         <p className="text-gray-400 text-sm mb-4">
           If you or someone you know shows any of these signs, it may be time to seek help:
@@ -138,9 +138,9 @@ function ResponsibleGaming() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.4 }}
-        className="mb-6"
+        className="mb-5"
       >
-        <h2 className="text-lg font-bold text-white mb-4">Our Tools to Help You</h2>
+        <h2 className="text-lg font-semibold text-white mb-4">Our Tools to Help You</h2>
         <div className="grid sm:grid-cols-2 gap-4">
           {platformTools.map((tool) => (
             <div key={tool.title} className="bg-dark-800/50 rounded-lg border border-dark-400/30 p-4 flex items-start gap-3">
@@ -161,14 +161,14 @@ function ResponsibleGaming() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.5 }}
-        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-5 sm:p-6"
+        className="bg-gradient-to-br from-accent/10 to-emerald-500/5 rounded-lg border border-accent/20 p-4 sm:p-5"
       >
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
             <FiPhone className="w-5 h-5 text-accent" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-white">Need Help?</h3>
+            <h3 className="text-lg font-semibold text-white">Need Help?</h3>
             <p className="text-gray-400 text-sm">Free and confidential resources are available</p>
           </div>
         </div>

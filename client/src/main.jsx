@@ -6,6 +6,8 @@ import './index.css'
 // Patch react-hot-toast so every toast message rewrites legacy Z/Zynk amounts
 // into the user's selected currency. Side-effect-only import.
 import './utils/toastCurrencyPatch'
+// Number inputs never accept negative values. Side-effect-only import.
+import './utils/noNegativeNumbers'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

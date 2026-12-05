@@ -4,12 +4,6 @@ import { GiCardRandom } from 'react-icons/gi';
 // Home and (if needed) inside individual game pages.
 const GAMES = [
   {
-    name: 'Shuffle Card',
-    tag: 'Live · Card',
-    desc: 'Bet on 3 cards drawn from a shuffled deck each round. Pick exact cards, a rank, suit, or color.',
-    payouts: 'Single 3x · Dual 50x · Triple 500x · Rank 4x · Suit 2x · Color 2x',
-  },
-  {
     name: 'Mutka King',
     tag: 'Live · Card',
     desc: '4-card draw from a 52-card deck. Pick exact cards, a rank, suit, or color.',
@@ -52,28 +46,16 @@ const GAMES = [
     payouts: 'Sector & color tiers',
   },
   {
-    name: 'Dragon Tower',
-    tag: 'Crash · Skill',
-    desc: 'Climb floors of the tower; cash out before you pick the cursed tile.',
-    payouts: 'Compounds × ~1.94 per floor',
-  },
-  {
-    name: 'Ice Field',
-    tag: 'Crash · Skill',
-    desc: 'Step across the ice — each safe step grows your multiplier; cash out anytime.',
-    payouts: 'Compounding by step',
-  },
-  {
     name: 'Balloon Pop',
     tag: 'Crash',
     desc: 'Inflate the balloon for higher multipliers — pop and you lose your stake.',
     payouts: '1.5x · 2x · 3x · 5x · 10x · 25x presets',
   },
   {
-    name: 'Fuse',
-    tag: 'Crash',
-    desc: 'Light the fuse — defuse before it burns out to lock in your multiplier.',
-    payouts: '1.5x · 2x · 3x · 5x · 10x · 25x presets',
+    name: 'Limbo',
+    tag: 'Multiplier',
+    desc: 'Pick a target multiplier; win if the result lands at or above it.',
+    payouts: '1.01x to 100x target',
   },
   {
     name: 'Egg Hatch',
