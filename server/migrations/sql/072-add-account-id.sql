@@ -30,8 +30,11 @@ ORDER BY created_at, id;
 
 -- Start each year's counter after the highest number already used.
 INSERT INTO account_id_counters (year, last_seq)
-SELECT CAST(LEFT(account_id, 4) AS UNSIGNED), MAX(CAST(SUBSTRING(account_id, 5) AS UNSIGNED))
-FROM users
-WHERE account_id IS NOT NULL
-GROUP BY LEFT(account_id, 4)
-ON DUPLICATE KEY UPDATE last_seq = GREATEST(last_seq, VALUES(last_seq));
+SELECT t.yr, t.max_seq FROM (
+  SELECT CAST(LEFT(account_id, 4) AS UNSIGNED) AS yr,
+         MAX(CAST(SUBSTRING(account_id, 5) AS UNSIGNED)) AS max_seq
+  FROM users
+  WHERE account_id IS NOT NULL
+  GROUP BY CAST(LEFT(account_id, 4) AS UNSIGNED)
+) AS t
+ON DUPLICATE KEY UPDATE last_seq = GREATEST(last_seq, t.max_seq);
